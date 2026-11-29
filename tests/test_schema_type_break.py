@@ -19,6 +19,7 @@ from argus.storage import load_run
 
 pytest.importorskip("langgraph")
 
+import typing_extensions as te  # noqa: E402 — a langgraph dependency
 from langgraph.graph import END, START, StateGraph  # noqa: E402
 
 
@@ -84,3 +85,46 @@ def test_field_kinds_reads_only_plain_non_string_types():
     g.add_edge(START, "n")
     g.add_edge("n", END)
     assert _field_kinds(g.compile()) == {"b": "list", "c": "int", "e": "list", "f": "dict"}
+
+
+@pytest.mark.unit
+def test_field_kinds_resolves_dataclass_string_annotations():
+    """Bugbot on #214: `from __future__ import annotations` leaves dataclass field
+    types as strings; they must still resolve."""
+    from dataclasses import dataclass, field
+
+    @dataclass
+    class D:
+        query: str = ""
+        documents: list[str] = field(default_factory=list)
+        count: int = 0
+
+    g = StateGraph(D)
+    g.add_node("n", lambda s: {})
+    g.add_edge(START, "n")
+    g.add_edge("n", END)
+    assert _field_kinds(g.compile()) == {"documents": "list", "count": "int"}
+
+
+@pytest.mark.integration
+def test_a_large_json_string_is_still_a_type_break():
+    """Bugbot on #214: capture replaces a big string with a truncation marker
+    (`type: "str"`) before the rule runs; that marker is still a string."""
+    big = json.dumps([f"document number {i} " * 20 for i in range(400)])
+    record, verdict = _grade({"documents": big, "count": 1})
+    assert not verdict.passed
+    assert any(f.type == "type_drift" and f.node == "search" for f in record.findings)
+
+
+class _Partial(te.TypedDict):
+    docs: te.NotRequired[list[str]]
+    n: te.Required[int]
+
+
+@pytest.mark.unit
+def test_field_kinds_unwraps_not_required():
+    g = StateGraph(_Partial)
+    g.add_node("n_", lambda s: {})
+    g.add_edge(START, "n_")
+    g.add_edge("n_", END)
+    assert _field_kinds(g.compile()) == {"docs": "list", "n": "int"}

@@ -905,6 +905,10 @@ def _d18(e: Any, field_kinds: Mapping[str, str], **_: Any) -> Iterator[tuple[str
     """
     for k, v in _update(e).items():
         kind = field_kinds.get(str(k))
+        # A string over the capture cap is stored as a truncation marker; it was
+        # still a string when the node returned it (Bugbot on #214).
+        if isinstance(v, dict) and v.get("__argus_truncated__") and v.get("type") == "str":
+            v = str(v.get("preview", ""))
         if kind and isinstance(v, str):
             yield (
                 "type_drift",

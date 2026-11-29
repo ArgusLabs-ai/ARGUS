@@ -43,7 +43,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from typing import Annotated, Any, Callable, get_args, get_origin
+from typing import Annotated, Any, Callable, get_args, get_origin, get_type_hints
 from uuid import UUID
 
 from argus import determinism, storage, verdict_cache
@@ -298,14 +298,24 @@ def _field_kinds(app: Any) -> dict[str, str]:
     """
     from argus.utils.type_introspection import extract_fields
 
-    try:
-        fields = extract_fields(getattr(getattr(app, "builder", None), "state_schema", None))
-    except Exception:
+    schema = getattr(getattr(app, "builder", None), "state_schema", None)
+    if schema is None:
         return {}
+    try:
+        # Resolves postponed (string) annotations for TypedDict, dataclass and
+        # pydantic alike; `extract_fields` returns a dataclass's raw `f.type`.
+        hints = get_type_hints(schema, include_extras=True)
+    except Exception:
+        try:
+            hints = {n: i.get("type") for n, i in extract_fields(schema).items()}
+        except Exception:
+            return {}
     kinds: dict[str, str] = {}
-    for name, info in fields.items():
-        hint = info.get("type")
-        if get_origin(hint) is Annotated:
+    for name, hint in hints.items():
+        # Peel Annotated[...] / Required[...] / NotRequired[...] (any nesting order).
+        while get_origin(hint) is Annotated or getattr(
+            get_origin(hint), "_name", None
+        ) in ("Required", "NotRequired"):
             hint = get_args(hint)[0]
         kind = _KIND_OF.get(get_origin(hint) or hint)
         if kind:
