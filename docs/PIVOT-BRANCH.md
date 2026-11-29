@@ -2119,3 +2119,15 @@ custom wrappers send exactly that shape. A reply that produced output text is no
 (model name falls back to the run name, then `"unknown"`); `None` is kept for "no generation".
 An empty-content tool-calling turn with no usage is still not a call, so tool-only nodes are
 unchanged. Same parser for LangSmith ingest. Tests: `tests/test_model_call_without_usage.py`.
+
+## A declared list written as a string is a contract break (T7, D18)
+
+F03: `search` returned `documents=json.dumps([...])` and `count="2"` against a state schema
+declaring `documents: List[str]`, `count: int`. Only `json_in_string` (warning) fired and the run
+passed. The recorder now reads the graph's state schema once in `bind` (`_field_kinds`: plain
+`list` / `tuple` / `set` → `list`, `dict`, `int`, `float`; `Annotated` unwrapped; unions,
+`Optional`, `Any`, `str` and `bool` skipped) and passes it through `new_session(field_kinds=)` →
+`session.field_kinds` → `run_rules(field_kinds=)`. Rule `_d18` fires when a step writes a string
+to such a field: strict `type_drift` on the writer (the same failure type the baseline type rule
+uses, so no new UI label). A `str` field holding JSON is untouched and stays `json_in_string`.
+No schema (trace ingest, a graph without `builder`) → no rule. Tests: `tests/test_schema_type_break.py`.

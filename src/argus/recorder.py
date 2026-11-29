@@ -43,7 +43,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from typing import Any, Callable
+from typing import Annotated, Any, Callable, get_args, get_origin, get_type_hints
 from uuid import UUID
 
 from argus import determinism, storage, verdict_cache
@@ -282,6 +282,65 @@ def _reducer_fields(app: Any) -> dict[str, Any]:
         return extract_reducer_fields(builder)
     except Exception:
         return {}
+
+
+# Declared state types a string can never satisfy (T7). Unions / Optional / Any
+# are skipped: the schema then allows more than one shape and a string may fit.
+_KIND_OF = {list: "list", tuple: "list", set: "list", dict: "dict", int: "int", float: "float"}
+
+
+def _field_kinds(app: Any) -> dict[str, str]:
+    """``{field: "list" | "dict" | "int" | "float"}`` from the graph's state schema.
+
+    Best-effort and read-only, like :func:`_reducer_fields`: no schema, or one we
+    cannot read, means no type rule — never a failed recording. Each field is read
+    on its own, so one unresolvable or odd annotation drops that field only
+    (Bugbot on #214). ``bool`` is left out (a subclass of ``int``, and ``"true"``
+    is rarely a contract break worth CI).
+    """
+    schema = getattr(getattr(app, "builder", None), "state_schema", None)
+    if schema is None:
+        return {}
+    try:
+        return {n: k for n, h in _schema_hints(schema).items() if (k := _kind(h))}
+    except Exception:
+        return {}
+
+
+def _schema_hints(schema: Any) -> dict[str, Any]:
+    """Field -> type hint. Postponed (string) annotations are resolved one field
+    at a time when ``get_type_hints`` cannot resolve them all at once."""
+    try:
+        return get_type_hints(schema, include_extras=True)
+    except Exception:
+        pass
+    raw: dict[str, Any] = {}
+    for klass in reversed(getattr(schema, "__mro__", [schema])):
+        raw.update(getattr(klass, "__annotations__", {}) or {})
+    namespace = vars(sys.modules.get(getattr(schema, "__module__", ""), sys))
+    hints: dict[str, Any] = {}
+    for name, hint in raw.items():
+        hint = getattr(hint, "__forward_arg__", hint)  # TypedDict keeps ForwardRef
+        if isinstance(hint, str):
+            try:
+                hint = eval(hint, dict(namespace))  # noqa: S307 — the user's own annotation
+            except Exception:
+                continue
+        hints[name] = hint
+    return hints
+
+
+def _kind(hint: Any) -> str | None:
+    """``"list"`` for ``List[str]`` / ``Annotated[list, add]`` / ``NotRequired[list]``."""
+    try:
+        while get_origin(hint) is Annotated or getattr(get_origin(hint), "_name", None) in (
+            "Required",
+            "NotRequired",
+        ):
+            hint = get_args(hint)[0]
+        return _KIND_OF.get(get_origin(hint) or hint)
+    except Exception:
+        return None
 
 
 def _subgraph_shape(
@@ -541,6 +600,7 @@ class ArgusRecorder(BaseCallbackHandler):
         # inner node -> its own subgraph's state keys (trace_rules D1)
         self._inner_keys: dict[str, list[str]] = {}
         self._reducers: dict[str, Any] = {}
+        self._field_kinds: dict[str, str] = {}
         self._judge = False
 
     # ── attach ──────────────────────────────────────────────────────────────
@@ -593,6 +653,7 @@ class ArgusRecorder(BaseCallbackHandler):
         ) = _subgraph_shape(app, self._ambiguous)
         self._inner_keys = _inner_state_keys(app, self._subgraph_nodes)
         self._reducers = _reducer_fields(app)
+        self._field_kinds = _field_kinds(app)
         self._unmapped = _unmapped_branch_sources(app)
         self._reviewer = self._resolve_reviewer()
         self._judge = False if self._reviewer is not None else self._resolve_judge()
@@ -621,6 +682,7 @@ class ArgusRecorder(BaseCallbackHandler):
             expected=self._expected,
             judge_score_floor=self._judge_score_floor,
             agent=self._agent_name,
+            field_kinds=self._field_kinds,
         )
 
     def _resolve_reviewer(self) -> Reviewer | None:
