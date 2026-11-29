@@ -507,6 +507,48 @@ def _print_coverage_line(record: RunRecord) -> None:
     console.print(line)
 
 
+def _print_allow_empty_hint(record: RunRecord) -> None:
+    """When an empty list is the only thing failing the run, say how to declare it.
+
+    An undeclared empty retrieval list stays critical on purpose (a swallowed
+    tool error looks the same), so "I found nothing" fails until the team says
+    it is a valid answer (T5). The hint is printed only when every critical
+    finding is a top-level state field the step itself wrote as ``[]``: a tool
+    path (``search_tool.hits``) or an empty AI message is not a field
+    ``allow_empty`` can clear (Bugbot on #222). Readers are that writer's own
+    successors, per field.
+    """
+    critical = [f for f in record.findings if f.severity == "critical"]
+    if not critical:
+        return
+    if any(f.type != "empty_result" for f in critical):
+        return
+    last_update = {e.node_name: e.output_dict or {} for e in record.steps}
+    declare: dict[str, list[str]] = {}
+    for f in critical:
+        key = (f.field_path or "").split(".")[0].split("[")[0]
+        if key and last_update.get(f.node, {}).get(key) == []:
+            declare[key] = sorted(record.graph_edge_map.get(f.node, []))
+    # Every finding must be cleared by a declaration: its own field, or (a tool
+    # payload) one on the same node, which `allow_empty` reaches too (#129).
+    declared_nodes = {
+        f.node
+        for f in critical
+        if f.field_path and f.field_path.split(".")[0].split("[")[0] in declare
+    }
+    if not declare or any(f.node not in declared_nodes for f in critical):
+        return
+    spec = ", ".join(
+        f'"{name}": {{"readers": {readers!r}, "allow_empty": True}}'
+        for name, readers in sorted(declare.items())
+    )
+    console.print(
+        "  [dim]hint[/dim]      [italic dim]only an empty list failed this run. If "
+        '"nothing found" is a valid answer, declare it:[/italic dim]'
+    )
+    console.print(f"            [dim]ArgusRecorder(consumers={{{escape(spec)}}})[/dim]")
+
+
 def _print_run(record: RunRecord) -> None:
     dur = f"{record.duration_ms:.0f} ms" if record.duration_ms is not None else "—"
     started = utc_time(record.started_at)
@@ -528,6 +570,7 @@ def _print_run(record: RunRecord) -> None:
 
     _print_coverage_line(record)
     _print_judge_determinism(record)
+    _print_allow_empty_hint(record)
 
     if not record.complete and record.end_reason not in (None, "finished"):
         console.print(
@@ -1085,13 +1128,10 @@ def _print_signals(event: NodeEvent, indent: str) -> None:
     # Anomaly signals
     for a in event.anomaly_signals:
         sev_icon = (
-            "[bold red]⚠[/bold red]"
-            if a.severity == "critical"
-            else "[dim yellow]~[/dim yellow]"
+            "[bold red]⚠[/bold red]" if a.severity == "critical" else "[dim yellow]~[/dim yellow]"
         )
         console.print(
-            f"  {indent}[dim]└─[/dim]  "
-            f"{sev_icon} [dim][{a.anomaly_id}][/dim] {a.reason}"
+            f"  {indent}[dim]└─[/dim]  {sev_icon} [dim][{a.anomaly_id}][/dim] {a.reason}"
         )
         if a.expected_behavior or a.observed_behavior:
             console.print(
