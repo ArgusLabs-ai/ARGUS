@@ -355,7 +355,7 @@ def test_watcher_run_that_hits_the_recursion_limit_is_saved_partial():
     record = _saved(watcher)
     assert all(e.status != "crashed" for e in record.steps)
     assert (record.complete, record.end_reason) == (False, "recursion_limit")
-    assert record.overall_status == "clean"  # the root error is not a node grade
+    assert record.overall_status == "crashed"  # a loop that never converged fails the run (T17)
 
 
 @pytest.mark.integration

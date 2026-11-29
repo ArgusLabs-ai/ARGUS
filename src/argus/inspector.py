@@ -371,9 +371,7 @@ def _is_retrieval_list_key(field_path: str) -> bool:
     return _leaf_key(field_path).lower() in _RETRIEVAL_LIST_KEYS
 
 
-def _empty_result_severity(
-    field_path: str, value: Any, *, allow_empty: bool = False
-) -> str:
+def _empty_result_severity(field_path: str, value: Any, *, allow_empty: bool = False) -> str:
     """Empty retrieval lists fail the node; other empty result-like fields warn.
 
     ``allow_empty``: the node wrote a consumer field declared presence-only
@@ -533,13 +531,17 @@ def _apply_tool_shape_rules(
         )
         return
 
-    # Rule 2b — boolean success field set to False
+    # Rule 2b — boolean success field set to False. A top-level flag on the
+    # node's own update (`{"ok": False}` from a validator that routes to a
+    # polite reject) is its verdict, soft like `status: "denied"` (T4). Nested
+    # (`payment.success`, a stored `tool_results[0].success`) still reports a
+    # call that failed, and a tool's own response is always critical.
     if key_l in _SUCCESS_KEYS and isinstance(value, bool) and not value:
         add(
             ToolFailure(
                 failure_type="error_response",
                 field_name=field_path,
-                severity=verdict_sev,
+                severity="warning" if own_output and not nested else verdict_sev,
                 evidence=(f"{'nested ' if nested else ''}success indicator '{key}' is False"),
             )
         )
@@ -564,9 +566,7 @@ def _apply_tool_shape_rules(
                 ToolFailure(
                     failure_type="empty_result",
                     field_name=field_path,
-                    severity=_empty_result_severity(
-                        field_path, value, allow_empty=allow_empty
-                    ),
+                    severity=_empty_result_severity(field_path, value, allow_empty=allow_empty),
                     evidence="tool returned no results",
                 )
             )
@@ -1908,8 +1908,8 @@ def crash_origins(
         # contain the key (or the step crashed before any update was filed),
         # the node that owns the router is the origin — not a bystander.
         out = event.output_dict
-        own_update_missed = out is None or missing_key not in out or _is_empty(
-            out.get(missing_key)
+        own_update_missed = (
+            out is None or missing_key not in out or _is_empty(out.get(missing_key))
         )
         if _is_own_router_crash(event.exception) and own_update_missed:
             found.append((event, missing_key, event))

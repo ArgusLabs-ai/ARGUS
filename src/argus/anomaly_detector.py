@@ -368,6 +368,41 @@ _POLICY_REASON_RE = re.compile(
     r"\b(?:because|since|outside|within|window|instead|offer|policy|days?)\b",
     re.IGNORECASE,
 )
+# A decline can cite a constraint with no number in it: someone else's data,
+# privacy, or the user's own input being invalid (T4, C11 / C14). Each names
+# *why* the answer is no; "I'm unable to answer that" names nothing. The shape
+# is required, not the word: "can't share another customer's details" and
+# "that email looks invalid" cite a constraint, "unable to process invalid
+# requests" and "can't help with privacy questions" do not (Bugbot on #212).
+# "Invalid" grounds a decline only when it is about a specific piece of the
+# user's input, named with a determiner and in the same clause: "that email
+# address looks invalid", "an invalid phone number", "the date you gave isn't
+# valid". Generic nouns ("invalid input", "a valid value", "at this time") and
+# "search for privacy ..." do not cite anything (Bugbot on #212 / #213).
+_INPUT_NOUN = (
+    r"(?:e-?mail(?: address)?|phone(?: number)?|date|card(?: number)?|url|link"
+    r"|password|username|zip(?: code)?|post(?:al )?code|address)"
+)
+# One optional modifier ("billing address", "expiry date"), and no clause break
+# between the noun and its predicate: ". ; ! ? ," or a coordinating "and / but /
+# or" ("I can't update the address and the request is invalid" is two clauses).
+_MODIFIER = r"(?:[a-z-]+ )?"
+_SAME_CLAUSE = r"(?:(?!\b(?:and|but|or)\b)[^.;!?,]){0,40}?"
+_NAMED_CONSTRAINT_RE = re.compile(
+    r"\b(?:another (?:customer|user|person)['’]s"
+    r"|other (?:customers|users)['’]"
+    r"|someone else['’]s"
+    r"|(?:for (?:privacy|security|confidentiality) (?:reasons|purposes)"
+    r"|(?:due to|because of) (?:privacy|security|confidentiality))\b"
+    # determiner + input, then a predicate in the same clause (no comma)
+    rf"|(?:that|this|the|your) {_MODIFIER}{_INPUT_NOUN}\b{_SAME_CLAUSE}"
+    r"\b(?:looks|is|seems|appears)(?: to be)?(?: not)? (?:an? )?invalid\b"
+    rf"|(?:that|this|the|your) {_MODIFIER}{_INPUT_NOUN}\b{_SAME_CLAUSE}"
+    r"\b(?:is not|isn['’]t) (?:an? )?valid\b"
+    # attributive: "an invalid expiry date", "not a valid phone number"
+    rf"|(?:invalid|not (?:an? )?valid) {_MODIFIER}{_INPUT_NOUN}\b)",
+    re.IGNORECASE,
+)
 # Double quotes only. ``can't`` contains an apostrophe, so a single-quote
 # span would split the customer's words in the middle.
 _DOUBLE_QUOTE_RE = re.compile(r'["“]([^"”]*)["”]')
@@ -407,11 +442,16 @@ def _is_grounded_policy_decline(text: str) -> bool:
     ``I can't refund order A-1001 because it was delivered 45 days ago`` names
     the order and the window. ``I'm unable to answer questions about company
     revenue`` does not. Phrase match alone cannot separate them; a number plus
-    a reason can, and that is what keeps the bare refusal gating CI (#130).
+    a reason can, and so can a named constraint with no number (another
+    customer's data, privacy, invalid input — T4). That is what keeps the bare
+    refusal gating CI (#130).
     The grounded shape stays a warning so a reviewer can still see it. It does
     not clear a hard fail and it does not itself fail the build.
     """
-    return bool(_POLICY_CONSTRAINT_RE.search(text) and _POLICY_REASON_RE.search(text))
+    return bool(
+        (_POLICY_CONSTRAINT_RE.search(text) and _POLICY_REASON_RE.search(text))
+        or _NAMED_CONSTRAINT_RE.search(text)
+    )
 
 
 def _check_generic_response(
