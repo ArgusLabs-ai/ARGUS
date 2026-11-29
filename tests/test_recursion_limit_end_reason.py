@@ -57,3 +57,27 @@ def test_recursion_limit_is_named_and_still_fails():
 
     out = CliRunner().invoke(cli, ["show", record.run_id]).output
     assert "recursion limit" in out
+
+
+@pytest.mark.unit
+def test_show_labels_a_replay_and_chains_a_resume():
+    """Bugbot on #216: every parent_run_id went to the interrupt-chain view, so a
+    replay never showed `replay of`. A HITL resume keeps the chain view."""
+    from conftest import make_event, make_run_record
+
+    from argus.storage import save_run
+
+    paused = make_run_record(
+        events=[make_event("approve", status="interrupted")], status="interrupted", run_id="p1"
+    )
+    save_run(paused)
+    resumed = make_run_record(events=[make_event("send")], run_id="r1")
+    resumed.parent_run_id = "p1"
+    save_run(resumed)
+    replay = make_run_record(events=[make_event("send")], run_id="x1")
+    replay.parent_run_id, replay.replay_from_step = "p1", "send"
+    save_run(replay)
+
+    assert "human interrupt" in CliRunner().invoke(cli, ["show", "r1"]).output
+    out = CliRunner().invoke(cli, ["show", "x1"]).output
+    assert "replay of" in out and "human interrupt" not in out
