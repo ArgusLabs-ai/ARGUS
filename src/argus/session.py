@@ -1900,8 +1900,17 @@ class ArgusSession:
         has_semantic_fail = any(e.status == "semantic_fail" for e in active_events)
         has_degraded = any(e.status == "degraded_input" for e in active_events)
 
+        # The graph raised before any node ran (e.g. a checkpointer resume with
+        # no thread_id, T3). Zero steps would otherwise roll up to "clean".
+        raised_before_any_step = (
+            not active_events
+            and self._root_error is not None
+            and not isinstance(
+                self._root_error, (GeneratorExit, asyncio.CancelledError, KeyboardInterrupt)
+            )
+        )
         overall_status: RunStatus
-        if has_crash:
+        if has_crash or raised_before_any_step:
             overall_status = "crashed"
         elif has_interrupt:
             overall_status = "interrupted"

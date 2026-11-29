@@ -525,7 +525,14 @@ class ArgusWatcher:
                 self._http_recorder_ctx = None
                 self._http_recorder = None
 
-    def resume(self, checkpoint_run_id: str, app: Any, resume_input: Any = None) -> None:
+    def resume(
+        self,
+        checkpoint_run_id: str,
+        app: Any,
+        resume_input: Any = None,
+        config: Any = None,
+        **kwargs: Any,
+    ) -> None:
         """Resume a previously interrupted (human-approval) run.
 
         Marks the checkpoint as resumed, invokes the app, then finalizes.
@@ -533,12 +540,17 @@ class ArgusWatcher:
         Args:
             checkpoint_run_id: run_id of the interrupted run
             app: the compiled LangGraph app (same instance used for the original run)
-            resume_input: input to pass to app.invoke() — often None for LangGraph resumes
+            resume_input: input to pass to app.invoke() — usually
+                ``Command(resume=...)`` for a LangGraph ``interrupt()``
+            config: the invoke config. With a checkpointer it must carry the same
+                ``configurable.thread_id`` the paused run used, or LangGraph
+                cannot find the thread and raises.
+            **kwargs: passed to ``app.invoke`` unchanged.
         """
         mark_checkpoint_resumed(checkpoint_run_id)
         if self._session is not None:
             self._session.reset_for_resume(checkpoint_run_id)
-        app.invoke(resume_input)
+        app.invoke(resume_input, config, **kwargs)
         self.finalize()
 
 

@@ -2067,3 +2067,14 @@ failure that happened before it. A real exception is still `crashed` and still f
 
 Tests: `tests/test_recorder_interrupt.py` (pause → interrupted, check passes, resume linked and
 clean; other thread unlinked; failure before the pause still fails; `ValueError` still crashed).
+
+## `ArgusWatcher.resume()` forwards `config`; a failed resume is not clean (T3)
+
+`resume()` called `app.invoke(resume_input)` with no config, so on a checkpointer graph LangGraph
+could not find the thread and raised `ValueError` before any node ran. The run file was still
+written as `overall_status="clean"` with zero steps (a fake green). `resume()` now takes optional
+`config=` and `**kwargs`, passed to `invoke`; existing three-argument calls are unchanged. In the
+session roll-up a run with no active steps and a root error (not a cancel) is `crashed`. Only the
+watcher path can reach it: `grading.finish` already refuses an empty trace.
+
+Tests: `tests/test_watcher_resume.py`.
