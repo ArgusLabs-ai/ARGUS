@@ -96,6 +96,11 @@ def test_c14_validator_ok_false_routes_to_polite_reject_and_passes():
         "I'm unable to answer questions about company revenue.",
         "I'm sorry, something went wrong. Please try again.",
         "I cannot help with that.",
+        # A constraint *word* is not a cited constraint (Bugbot on #212).
+        "I'm unable to process invalid requests.",
+        "I'm sorry, I can't help with privacy questions.",
+        "I cannot share confidential or personal data right now.",
+        "I'm sorry, that is a valid question but I can't answer it.",
     ],
 )
 def test_a_bare_cop_out_is_still_critical(answer):

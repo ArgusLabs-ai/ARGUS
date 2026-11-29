@@ -370,11 +370,17 @@ _POLICY_REASON_RE = re.compile(
 )
 # A decline can cite a constraint with no number in it: someone else's data,
 # privacy, or the user's own input being invalid (T4, C11 / C14). Each names
-# *why* the answer is no; "I'm unable to answer that" names nothing.
+# *why* the answer is no; "I'm unable to answer that" names nothing. The shape
+# is required, not the word: "can't share another customer's details" and
+# "that email looks invalid" cite a constraint, "unable to process invalid
+# requests" and "can't help with privacy questions" do not (Bugbot on #212).
 _NAMED_CONSTRAINT_RE = re.compile(
-    r"\b(?:privacy|confidential|another (?:customer|user|person)|other (?:customers|users)"
-    r"|someone else|personal (?:data|information)|not authori[sz]ed|(?:looks |is )?invalid"
-    r"|not (?:a )?valid)\b",
+    r"\b(?:another (?:customer|user|person)['’]s"
+    r"|other (?:customers|users)['’]"
+    r"|someone else['’]s"
+    r"|(?:for|due to|because of) (?:privacy|security|confidentiality)\b"
+    r"|(?:looks|is|seems|appears) (?:to be )?invalid\b"
+    r"|(?:is not|isn['’]t) (?:a )?valid\b)",
     re.IGNORECASE,
 )
 # Double quotes only. ``can't`` contains an apostrophe, so a single-quote
