@@ -374,24 +374,28 @@ _POLICY_REASON_RE = re.compile(
 # is required, not the word: "can't share another customer's details" and
 # "that email looks invalid" cite a constraint, "unable to process invalid
 # requests" and "can't help with privacy questions" do not (Bugbot on #212).
-# "Invalid" grounds a decline only when it is about a piece of the user's
-# input: "that email looks invalid", "an invalid phone number", "the date
-# isn't valid". "That is not a valid question" names nothing (Bugbot on #212).
+# "Invalid" grounds a decline only when it is about a specific piece of the
+# user's input, named with a determiner and in the same clause: "that email
+# address looks invalid", "an invalid phone number", "the date you gave isn't
+# valid". Generic nouns ("invalid input", "a valid value", "at this time") and
+# "search for privacy ..." do not cite anything (Bugbot on #212 / #213).
 _INPUT_NOUN = (
-    r"(?:e-?mail|address|phone|number|date|time|format|id|code|card|input|value"
-    r"|url|link|password|username|name|zip|postcode|amount|quantity|file)s?"
+    r"(?:e-?mail(?: address)?|phone(?: number)?|date|card(?: number)?|url|link"
+    r"|password|username|zip(?: code)?|post(?:al )?code|address)"
 )
 _NAMED_CONSTRAINT_RE = re.compile(
     r"\b(?:another (?:customer|user|person)['’]s"
     r"|other (?:customers|users)['’]"
     r"|someone else['’]s"
-    r"|(?:for|due to|because of) (?:privacy|security|confidentiality)\b"
-    # the input, then a predicate: "that email address looks invalid"
-    rf"|{_INPUT_NOUN}\b[^.;!?]{{0,40}}?\b(?:looks|is|seems|appears)(?: to be)?"
-    r"(?: not)? (?:an? )?invalid\b"
-    rf"|{_INPUT_NOUN}\b[^.;!?]{{0,40}}?\b(?:is not|isn['’]t) (?:an? )?valid\b"
-    # attributive: "an invalid email", "not a valid phone number"
-    rf"|(?:invalid|not (?:an? )?valid) (?:[a-z]+ )?{_INPUT_NOUN}\b)",
+    r"|(?:for (?:privacy|security|confidentiality) (?:reasons|purposes)"
+    r"|(?:due to|because of) (?:privacy|security|confidentiality))\b"
+    # determiner + input, then a predicate in the same clause (no comma)
+    rf"|(?:that|this|the|your) {_INPUT_NOUN}\b[^.;!?,]{{0,40}}?"
+    r"\b(?:looks|is|seems|appears)(?: to be)?(?: not)? (?:an? )?invalid\b"
+    rf"|(?:that|this|the|your) {_INPUT_NOUN}\b[^.;!?,]{{0,40}}?"
+    r"\b(?:is not|isn['’]t) (?:an? )?valid\b"
+    # attributive: "an invalid email address", "not a valid phone number"
+    rf"|(?:invalid|not (?:an? )?valid) {_INPUT_NOUN}\b)",
     re.IGNORECASE,
 )
 # Double quotes only. ``can't`` contains an apostrophe, so a single-quote

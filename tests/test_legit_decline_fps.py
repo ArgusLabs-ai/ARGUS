@@ -102,6 +102,11 @@ def test_c14_validator_ok_false_routes_to_polite_reject_and_passes():
         "I cannot share confidential or personal data right now.",
         "I'm sorry, that is a valid question but I can't answer it.",
         "I'm sorry, that is not a valid question, I can't help with that.",
+        # Bugbot on #212 / #213: generic nouns, "search for", clauses joined by commas
+        "I'm unable to process invalid input.",
+        "I searched for privacy settings but I can't find anything.",
+        "I can't help at this time, the request is invalid.",
+        "I'm unable to find a valid value for that.",
     ],
 )
 def test_a_bare_cop_out_is_still_critical(answer):
