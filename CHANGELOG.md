@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.19.0 — 2026-11-29
+
+- **Behaviour change:** a human-in-the-loop pause (`interrupt()`) under `ArgusRecorder` is graded `interrupted`, not `crashed`, and `argus check` / `pytest --argus` pass an `interrupted` run when every step before the pause passed (a failure before the pause still fails). The `Command(resume=...)` run on the same `thread_id` is saved with `parent_run_id` set to the paused run, and `argus show` prints the chain
+- `ArgusWatcher.resume()` takes optional `config=` (and `**kwargs`) for `app.invoke`; with a checkpointer pass the same `configurable.thread_id`. A run whose graph raised before any node ran is `crashed`, never a clean zero-step run. HTTP recording restarts for the resumed run
+- The run reviewer's second model is `gpt-4.1-mini` (OpenAI deprecated `o4-mini`, which silently kept every two-model finding advisory). Override with `ARGUS_REVIEW_SECOND_MODEL`. A second model that cannot be called is now a warning plus `second_verifier_error` on the item; it still never fails CI on its own. Two-model items can now be stamped deterministic and cached when a seed is set
+- Fewer false positives: a decline that cites its constraint (another customer's data, privacy reasons, an invalid email / phone / date) is a BA-004 warning, not critical; a top-level `ok` / `success: False` on a node's own update is a warning (nested and tool responses stay critical)
+- A model reply with no token usage and no `finish_reason` is still recorded as a model call, so `ungrounded_number` and the other model-output rules run on it
+- **New strict rule (D18):** writing a string to a field the graph's state schema declares as a list, dict or number (e.g. `documents: List[str]` returned as `json.dumps([...])`) fails as `type_drift` on the writer
+- **Behaviour change:** a run stopped by LangGraph's recursion limit (a loop that never converged) is `crashed` and fails `argus check`, even when every step on its own looked fine; it is saved with `end_reason="recursion_limit"` (was `exception`); `argus show` prints how an unfinished run ended, and prints a replay as `replay of … from <step>`
+- `argus show` suggests the `consumers={..., "allow_empty": True}` declaration when an empty list is the only thing failing a run (the default is unchanged)
+- `argus init` and the `argus-debug` skill wire `ArgusRecorder` (with `consumers=` and the checkpointer resume shape); run `argus init --force` to update an existing copy
+- Wording: CLI timestamps are labelled UTC; a node's own `{}` update reads as an output failure, not a "tool failure" on `_output`; the watcher's default HTTP recording no longer warns on runs with no HTTP; one `--app` help sentence (a factory returning your compiled graph); `$ARGUS_DIR` is documented as the folder that contains `.argus/`
+- README: `pytest --argus`, `consumers=` and the telemetry switch are on the first screen; new "Checkpointers, interrupts and resume" section
+
 ## 0.18.0 — 2026-11-21
 
 - Opt-in full payloads for a team workspace: when the workspace answers `"payloads": "full"`, `argus cloud pull-baselines` writes `.argus/cloud_payloads` and `argus cloud upload` sends each saved run file in a `payloads` field beside the unchanged run cards, split into posts under the body cap (only the last is `final`). Any other answer removes the file; without it the upload body is exactly as before. Non-finite floats in a run file are sent as `null`. `docs/DATA.md` documents the switch (#204)
