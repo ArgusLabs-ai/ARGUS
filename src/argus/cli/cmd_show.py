@@ -1176,7 +1176,9 @@ def _print_node(
             msg = "[yellow underline]context error[/yellow underline]"
             console.print(f"  {indent}[dim]└─[/dim]  {msg}")
         if insp.has_tool_failure:
-            msg = "[yellow underline]tool failure[/yellow underline]"
+            # No tool ran: the finding is about the node's own update (T18).
+            what = "tool failure" if event.tool_calls else "output failure"
+            msg = f"[yellow underline]{what}[/yellow underline]"
             console.print(f"  {indent}[dim]└─[/dim]  {msg}")
 
     # ── Detail lines ───────────────────────────────────────────────────────
@@ -1297,7 +1299,8 @@ def _print_node(
             console.print(f"  {indent}[dim]   └─[/dim]  [italic dim]{diagnosis}[/italic dim]")
 
     if insp and insp.tool_failures:
-        console.print(f"  {indent}[dim]└─  tool failures[/dim]")
+        heading = "tool failures" if event.tool_calls else "output failures"
+        console.print(f"  {indent}[dim]└─  {heading}[/dim]")
         last_tf = len(insp.tool_failures) - 1
         for i, tf in enumerate(insp.tool_failures):
             tf_icon = (
@@ -1306,10 +1309,15 @@ def _print_node(
                 else "[bold yellow]~[/bold yellow]"
             )
             connector = "[dim]   └─[/dim]" if i == last_tf else "[dim]   │[/dim]"
+            prefix = "Tool " if event.tool_calls else ""
+            field = (
+                f'field [bold]"{tf.field_name}"[/bold] — '
+                if tf.field_name and not tf.field_name.startswith("_")
+                else ""
+            )
             console.print(
                 f"  {indent}{connector}  "
-                f"{tf_icon} [dim]Tool {tf.failure_type}: "
-                f'field [bold]"{tf.field_name}"[/bold] — {tf.evidence}[/dim]'
+                f"{tf_icon} [dim]{prefix}{tf.failure_type}: {field}{tf.evidence}[/dim]"
             )
 
     if insp:
