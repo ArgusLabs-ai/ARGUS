@@ -73,8 +73,11 @@ def _detail_line(record: RunRecord, event: NodeEvent | None, fail_node: str | No
 
     if insp is not None and insp.tool_failures:
         tf = insp.tool_failures[0]
-        name = tf.field_name or tf.failure_type
-        return f"{tf.failure_type} on {name}" if tf.field_name else tf.failure_type
+        # `_output` is the synthetic field for a whole-update finding (`{}`); it is
+        # not a field the user wrote, so it is not named (T18).
+        if tf.field_name and not tf.field_name.startswith("_"):
+            return f"{tf.failure_type} on {tf.field_name}"
+        return tf.failure_type
 
     if event.exception:
         first = event.exception.strip().splitlines()[-1].strip()
