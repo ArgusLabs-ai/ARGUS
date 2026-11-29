@@ -96,7 +96,7 @@ def init_skills_cmd(*, force: bool = False) -> None:
     console.print()
     console.print("  [dim]next[/dim]")
     console.print(
-        "    attach with [bold]ArgusWatcher.attach(graph)[/bold], run the pipeline, then:"
+        "    attach with [bold]ArgusRecorder().attach(graph)[/bold], run the pipeline, then:"
     )
     console.print("    [bold]argus show last[/bold]")
     console.print()

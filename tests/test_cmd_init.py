@@ -28,7 +28,7 @@ _SETUP_TRIGGERS = (
     "attach",
     "wire ARGUS",
     "add monitoring",
-    "ArgusWatcher",
+    "ArgusRecorder",
     "setup",
     "empty documents",
     ".argus/runs",
@@ -53,7 +53,7 @@ def test_skill_template_ships_in_package():
         assert kw in desc_block, f"frontmatter description missing {kw!r}"
     for trigger in _SETUP_TRIGGERS:
         assert trigger in desc_block, f"frontmatter description missing {trigger!r}"
-    assert "ArgusWatcher.attach" in body
+    assert "ArgusRecorder().attach" in body
     assert "find the graph" in body.lower()
     assert "Do not convert plain-dict state to TypedDict" in body
     assert "pip install argus-agents" in body
@@ -157,3 +157,20 @@ def test_readme_and_guide_document_argus_init():
     assert ".cursor/skills/argus-debug" in guide
     assert "skill already contains the setup prompt" in guide
     assert "fallback" in guide.lower()
+
+
+@pytest.mark.unit
+def test_init_and_skill_lead_with_argus_recorder(tmp_path, monkeypatch):
+    """T10: `argus init` and the skill it writes used to wire the legacy ArgusWatcher."""
+    _project_root(tmp_path, monkeypatch)
+    result = CliRunner().invoke(app, ["init"])
+    assert "ArgusRecorder" in result.output
+    assert "ArgusWatcher" not in result.output
+
+    skill = (Path(__file__).resolve().parents[1] / "src/argus/data/skills/argus-debug/SKILL.md")
+    text = skill.read_text(encoding="utf-8")
+    head, _, legacy = text.partition("## Legacy: ArgusWatcher")
+    assert "from argus import ArgusRecorder" in head
+    assert "ArgusWatcher" not in head, "ArgusWatcher outside the legacy section"
+    assert legacy, "the legacy note is kept for existing projects"
+    assert "consumers=" in head
