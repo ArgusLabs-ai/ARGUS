@@ -140,7 +140,7 @@ def test_graph_that_raises_outside_every_node_is_saved_partial():
     assert type(error).__name__ == "GraphRecursionError"
     assert all(e.status != "crashed" for e in record.steps)
     assert record.complete is False
-    assert record.end_reason == "exception"
+    assert record.end_reason == "recursion_limit"
 
 
 @pytest.mark.integration
@@ -354,7 +354,7 @@ def test_watcher_run_that_hits_the_recursion_limit_is_saved_partial():
     assert type(caught.value).__name__ == "GraphRecursionError"
     record = _saved(watcher)
     assert all(e.status != "crashed" for e in record.steps)
-    assert (record.complete, record.end_reason) == (False, "exception")
+    assert (record.complete, record.end_reason) == (False, "recursion_limit")
     assert record.overall_status == "clean"  # the root error is not a node grade
 
 
@@ -377,7 +377,7 @@ def test_watcher_run_that_streams_into_an_error_is_saved_partial():
     with pytest.raises(Exception) as caught:
         list(app.stream({"n": 0}, {"recursion_limit": 2}))
     assert type(caught.value).__name__ == "GraphRecursionError"
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "exception")
+    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "recursion_limit")
 
 
 @pytest.mark.integration
@@ -390,7 +390,7 @@ def test_watcher_async_run_that_hits_the_recursion_limit_is_saved_partial():
     with pytest.raises(Exception) as caught:
         _run_async(run())
     assert type(caught.value).__name__ == "GraphRecursionError"
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "exception")
+    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "recursion_limit")
 
 
 @pytest.mark.integration

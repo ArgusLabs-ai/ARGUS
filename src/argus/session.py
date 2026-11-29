@@ -94,9 +94,15 @@ class _PendingJudge:
 
 # Optional GraphInterrupt import — only available when langgraph is installed
 try:
-    from langgraph.errors import GraphInterrupt as _GraphInterrupt  # type: ignore[import]
+    from langgraph.errors import (  # type: ignore[import]
+        GraphInterrupt as _GraphInterrupt,
+    )
+    from langgraph.errors import (  # type: ignore[import]
+        GraphRecursionError as _GraphRecursionError,
+    )
 except ImportError:
     _GraphInterrupt = None  # type: ignore[assignment,misc]
+    _GraphRecursionError = None  # type: ignore[assignment,misc]
 
 # Sentinel for _pop_frozen_output — distinct from any real output value
 _MISSING = object()
@@ -1921,7 +1927,13 @@ class ArgusSession:
         cancelled = isinstance(
             self._root_error, (GeneratorExit, asyncio.CancelledError, KeyboardInterrupt)
         )
-        if has_crash or (self._root_error is not None and not cancelled):
+        hit_recursion_limit = _GraphRecursionError is not None and isinstance(
+            self._root_error, _GraphRecursionError
+        )
+        if hit_recursion_limit:
+            # Still an unfinished, failing run; it just names its cause (T17).
+            run_complete, end_reason = False, "recursion_limit"
+        elif has_crash or (self._root_error is not None and not cancelled):
             run_complete, end_reason = False, "exception"
         elif has_interrupt:
             run_complete, end_reason = False, "interrupted"

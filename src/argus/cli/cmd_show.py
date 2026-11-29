@@ -527,10 +527,21 @@ def _print_run(record: RunRecord) -> None:
     _print_coverage_line(record)
     _print_judge_determinism(record)
 
-    if record.parent_run_id:
+    if not record.complete and record.end_reason not in (None, "finished"):
+        console.print(
+            f"  [dim]ended [/dim]    [bold]{record.end_reason.replace('_', ' ')}[/bold]"
+            "  [dim](run did not finish)[/dim]"
+        )
+
+    if record.parent_run_id and record.replay_from_step is not None:
         console.print(
             f"  [italic dim]replay of[/italic dim]  [dim]{record.parent_run_id}[/dim]"
             f"  [italic dim]from[/italic dim]  [bold]{record.replay_from_step}[/bold]"
+        )
+    elif record.parent_run_id:
+        # A human-in-the-loop resume: the run that paused for input.
+        console.print(
+            f"  [italic dim]resumed from[/italic dim]  [dim]{record.parent_run_id}[/dim]"
         )
 
     console.print()
