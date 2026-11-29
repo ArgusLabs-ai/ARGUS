@@ -9,7 +9,7 @@ from rich.rule import Rule
 from rich.text import Text
 
 from argus import determinism
-from argus.cli import print_footer
+from argus.cli import print_footer, utc_time
 from argus.findings import _INACTIVE
 from argus.models import InspectionResult, JudgeScore, NodeEvent, RunRecord, ValidatorResult
 from argus.storage import load_run
@@ -169,8 +169,8 @@ def _ordered_node_names(
 
 
 def _print_header(before: RunRecord, after: RunRecord) -> None:
-    b_started = (before.started_at or "")[:16].replace("T", "  ")
-    a_started = (after.started_at or "")[:16].replace("T", "  ")
+    b_started = utc_time(before.started_at)
+    a_started = utc_time(after.started_at)
     b_style = _OVERALL_STYLE.get(before.overall_status, "dim")
     a_style = _OVERALL_STYLE.get(after.overall_status, "dim")
 

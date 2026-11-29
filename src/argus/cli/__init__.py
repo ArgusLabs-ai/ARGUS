@@ -14,3 +14,9 @@ def print_footer() -> None:
         "  [dim]argus [bold]--help[/bold]  ·  full command reference & setup guide[/dim]"
     )
     _console.print()
+
+
+def utc_time(stamp: str | None) -> str:
+    """``2026-11-28  18:03 UTC`` from a stored ISO time. Run files store UTC (T13);
+    without the label a run at 23:33 IST printed as 18:03 and read as local time."""
+    return f"{stamp[:16].replace('T', '  ')} UTC" if stamp else ""

@@ -12,7 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 from argus import determinism
-from argus.cli import print_footer
+from argus.cli import print_footer, utc_time
 from argus.models import NodeEvent, RunRecord
 from argus.storage import last_run_id, list_runs, load_run
 
@@ -87,7 +87,7 @@ def show_list() -> None:
 
     table = Table(box=box.MINIMAL, show_header=True, header_style="dim", pad_edge=False)
     table.add_column("run id", style="dim", min_width=26)
-    table.add_column("started", min_width=18)
+    table.add_column("started (UTC)", min_width=18)
     table.add_column("", min_width=1, justify="center")
     table.add_column("status", min_width=14)
     table.add_column("duration", justify="right", min_width=8)
@@ -99,7 +99,7 @@ def show_list() -> None:
         dur = f"{run['duration_ms']:.0f} ms" if run.get("duration_ms") else "—"
         table.add_row(
             run["run_id"],
-            run["started_at"][:16].replace("T", "  "),
+            (run["started_at"] or "")[:16].replace("T", "  "),
             dot,
             f"[{style}]{run['overall_status']}[/{style}]",
             dur,
@@ -340,7 +340,7 @@ def _print_chain(chain: list[RunRecord]) -> None:
     leaf = chain[-1]
     n_interrupts = len(chain) - 1
 
-    started = (root.started_at or "")[:16].replace("T", "  ")
+    started = utc_time(root.started_at)
     status_style = _STATUS_STYLE.get(leaf.overall_status, "dim")
 
     console.print()
@@ -507,7 +507,7 @@ def _print_coverage_line(record: RunRecord) -> None:
 
 def _print_run(record: RunRecord) -> None:
     dur = f"{record.duration_ms:.0f} ms" if record.duration_ms is not None else "—"
-    started = (record.started_at or "")[:16].replace("T", "  ")
+    started = utc_time(record.started_at)
     status_style = _STATUS_STYLE.get(record.overall_status, "dim")
 
     # ── Header ─────────────────────────────────────────────────────────────
