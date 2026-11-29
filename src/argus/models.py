@@ -436,7 +436,7 @@ class RunRecord:
     # a run nobody ended (finalized at interpreter exit). Old run files derive
     # it on load (storage._run_completeness). Recorded only; never gates.
     complete: bool = True
-    # None | "finished" | "exception" | "interrupted" | "cancelled" | "unknown"
+    # None | "finished" | "exception" | "recursion_limit" | "interrupted" | "cancelled" | "unknown"
     end_reason: str | None = None
     # Which pipeline this run belongs to (argus.utils.ids.resolve_agent), set on the recorder
     # path; None elsewhere. Where it ran: "ci", "local", or $ARGUS_ENVIRONMENT, set by every

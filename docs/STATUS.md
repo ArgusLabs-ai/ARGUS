@@ -65,7 +65,8 @@ Separate from the status: whether the run reached its natural end. Recorded only
 | `end_reason` | `complete` | When |
 |---|---|---|
 | `finished` | `true` | The run ended normally. |
-| `exception` | `false` | A node crashed, or the graph raised outside every node (recursion limit, a router that raised). |
+| `exception` | `false` | A node crashed, or the graph raised outside every node (a router that raised, …). |
+| `recursion_limit` | `false` | LangGraph's `GraphRecursionError`: the graph looped past `recursion_limit` (e.g. a critic that never approves). Still failing; `argus show` prints `ended recursion limit`. |
 | `interrupted` | `false` | A node was interrupted (human-in-the-loop pause). |
 | `cancelled` | `false` | The caller abandoned a stream, or the user hit Ctrl-C. |
 | `unknown` | `false` | Nobody ended the run; it was saved at interpreter exit and the topology cannot prove it reached its end (any conditional edge, or a node that never ran). |

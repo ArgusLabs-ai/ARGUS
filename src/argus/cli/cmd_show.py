@@ -58,7 +58,9 @@ def show_run(run_id: str, _footer: bool = False) -> None:
     except FileNotFoundError as e:
         console.print(f"[red]Error:[/red] {e}")
         return
-    if record.parent_run_id:
+    if record.parent_run_id and record.replay_from_step is None:
+        # A human-in-the-loop resume: show the whole interrupt chain. A replay
+        # (`replay_from_step` set) is its own run and prints `replay of`.
         chain = _load_chain(record)
         _print_chain(chain)
     else:
@@ -527,7 +529,13 @@ def _print_run(record: RunRecord) -> None:
     _print_coverage_line(record)
     _print_judge_determinism(record)
 
-    if record.parent_run_id:
+    if not record.complete and record.end_reason not in (None, "finished"):
+        console.print(
+            f"  [dim]ended [/dim]    [bold]{record.end_reason.replace('_', ' ')}[/bold]"
+            "  [dim](run did not finish)[/dim]"
+        )
+
+    if record.parent_run_id and record.replay_from_step is not None:
         console.print(
             f"  [italic dim]replay of[/italic dim]  [dim]{record.parent_run_id}[/dim]"
             f"  [italic dim]from[/italic dim]  [bold]{record.replay_from_step}[/bold]"
