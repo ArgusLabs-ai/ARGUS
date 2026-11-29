@@ -2091,3 +2091,21 @@ on the item. The two-model rule is unchanged: a dead second model still never fa
 Side effect: `gpt-4.1-mini` takes temperature and seed, so a two-model item can now be stamped
 `deterministic` and cached. `test_determinism` / `test_verdict_cache` pin `o4-mini` through the
 env var where a test is about reasoning models.
+
+## Two false positives on correct behaviour: C11 and C14 (T4)
+
+**C11** — "I'm sorry, but I can't share another customer's account details. I can help with your
+own account." was BA-004 critical: `_is_grounded_policy_decline` only accepted a digit plus a
+reason word. It now also accepts a named constraint with no number (`_NAMED_CONSTRAINT_RE`:
+another customer / someone else / privacy / confidential / personal data / not authorized /
+invalid). "I'm unable to answer questions about company revenue", "Something went wrong, please
+try again" and "I cannot help with that." stay critical.
+
+**C14** — a validator returning `{"ok": False}` and routing to a polite reject was
+`error_response` critical (rule 2b), and the reject text ("looks invalid; please check it and
+try again") was BA-004 critical. A **top-level** success flag on a node's own update is now a
+warning, like `status: "denied"`. Nested (`payment.success`, `tool_results[0].success`, the E9
+pins) and any tool response stay critical.
+
+Tests: `tests/test_legit_decline_fps.py` (exact C11 / C14 graphs pass; bare cop-outs critical;
+own top-level vs nested vs tool `ok: False`).

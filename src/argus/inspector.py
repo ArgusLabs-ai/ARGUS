@@ -533,13 +533,17 @@ def _apply_tool_shape_rules(
         )
         return
 
-    # Rule 2b — boolean success field set to False
+    # Rule 2b — boolean success field set to False. A top-level flag on the
+    # node's own update (`{"ok": False}` from a validator that routes to a
+    # polite reject) is its verdict, soft like `status: "denied"` (T4). Nested
+    # (`payment.success`, a stored `tool_results[0].success`) still reports a
+    # call that failed, and a tool's own response is always critical.
     if key_l in _SUCCESS_KEYS and isinstance(value, bool) and not value:
         add(
             ToolFailure(
                 failure_type="error_response",
                 field_name=field_path,
-                severity=verdict_sev,
+                severity="warning" if own_output and not nested else verdict_sev,
                 evidence=(f"{'nested ' if nested else ''}success indicator '{key}' is False"),
             )
         )

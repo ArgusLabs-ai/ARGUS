@@ -368,6 +368,15 @@ _POLICY_REASON_RE = re.compile(
     r"\b(?:because|since|outside|within|window|instead|offer|policy|days?)\b",
     re.IGNORECASE,
 )
+# A decline can cite a constraint with no number in it: someone else's data,
+# privacy, or the user's own input being invalid (T4, C11 / C14). Each names
+# *why* the answer is no; "I'm unable to answer that" names nothing.
+_NAMED_CONSTRAINT_RE = re.compile(
+    r"\b(?:privacy|confidential|another (?:customer|user|person)|other (?:customers|users)"
+    r"|someone else|personal (?:data|information)|not authori[sz]ed|(?:looks |is )?invalid"
+    r"|not (?:a )?valid)\b",
+    re.IGNORECASE,
+)
 # Double quotes only. ``can't`` contains an apostrophe, so a single-quote
 # span would split the customer's words in the middle.
 _DOUBLE_QUOTE_RE = re.compile(r'["“]([^"”]*)["”]')
@@ -407,11 +416,16 @@ def _is_grounded_policy_decline(text: str) -> bool:
     ``I can't refund order A-1001 because it was delivered 45 days ago`` names
     the order and the window. ``I'm unable to answer questions about company
     revenue`` does not. Phrase match alone cannot separate them; a number plus
-    a reason can, and that is what keeps the bare refusal gating CI (#130).
+    a reason can, and so can a named constraint with no number (another
+    customer's data, privacy, invalid input — T4). That is what keeps the bare
+    refusal gating CI (#130).
     The grounded shape stays a warning so a reviewer can still see it. It does
     not clear a hard fail and it does not itself fail the build.
     """
-    return bool(_POLICY_CONSTRAINT_RE.search(text) and _POLICY_REASON_RE.search(text))
+    return bool(
+        (_POLICY_CONSTRAINT_RE.search(text) and _POLICY_REASON_RE.search(text))
+        or _NAMED_CONSTRAINT_RE.search(text)
+    )
 
 
 def _check_generic_response(
