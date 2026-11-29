@@ -2044,3 +2044,26 @@ show `permissions: id-token: write`.
 
 `tests/test_argus_gate_action.py` extracts the gate step's script from the YAML and runs it with
 stand-in `python` and `argus` commands that log their calls.
+
+## A human-in-the-loop pause is `interrupted`, not `crashed` (T1)
+
+`interrupt()` raises LangGraph's `GraphInterrupt` inside the node. The recorder passed it to
+`on_node_end` as the step's exception, so every HITL graph under `ArgusRecorder` was saved as
+`crashed` and failed `argus check`, while the watcher wrap (`session.py`, `_GraphInterrupt`)
+already graded the same pause `interrupted`. `_close_step` now makes the same check and files
+the step with `is_interrupt=True`; `_finish` drops a `GraphInterrupt` that reaches the root, so
+a pause is never `end_reason="exception"`.
+
+**Resume link.** The `Command(resume=...)` invoke is a second graph run. The root callback's
+metadata carries `thread_id` (langchain copies `configurable` into metadata), so the recorder
+keeps `thread_id -> run that paused there` and a root run whose input has a `resume` takes it as
+`parent_run_id`. In-process only: a resume in another process is saved unlinked. A fresh input on
+another thread is never linked.
+
+**Gate.** `check.evaluate_run` no longer fails `interrupted` outright (documented in
+`docs/STATUS.md`). It passes only when every step before the pause is `pass`: `interrupted`
+outranks `silent_failure` in the roll-up, so trusting the overall status would let a pause hide a
+failure that happened before it. A real exception is still `crashed` and still fails.
+
+Tests: `tests/test_recorder_interrupt.py` (pause → interrupted, check passes, resume linked and
+clean; other thread unlinked; failure before the pause still fails; `ValueError` still crashed).

@@ -22,9 +22,13 @@ UNCLEAN_OVERALL_STATUSES = frozenset(
         "crashed",
         "silent_failure",
         "semantic_fail",
-        "interrupted",
     }
 )
+# A human-in-the-loop pause (`interrupt()`) is not a failure (T1): an
+# `interrupted` run passes when every step that ran before the pause passed.
+# `interrupted` outranks `silent_failure` in the roll-up, so the steps are
+# checked here rather than trusting the overall status.
+_PAUSE_OK_STEP_STATUSES = frozenset({"pass", "interrupted", "retried", "skipped"})
 
 # Node statuses that mean that step was not clean.
 UNCLEAN_NODE_STATUSES = frozenset(
@@ -123,7 +127,12 @@ def evaluate_run(
             failing_nodes.append(event.node_name)
             seen_nodes.add(event.node_name)
 
-    passed = record.overall_status == "clean" and not failing_nodes
+    paused_cleanly = record.overall_status == "interrupted" and all(
+        e.status in _PAUSE_OK_STEP_STATUSES for e in record.steps
+    )
+    if record.overall_status == "interrupted" and not paused_cleanly:
+        reasons.insert(0, "overall_status=interrupted (a step before the pause did not pass)")
+    passed = (record.overall_status == "clean" or paused_cleanly) and not failing_nodes
     return CheckResult(
         run_id=record.run_id,
         overall_status=record.overall_status,
