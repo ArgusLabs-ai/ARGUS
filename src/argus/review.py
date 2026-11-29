@@ -44,6 +44,7 @@ import ast
 import json
 import logging
 import operator
+import os
 import re
 import time
 from collections.abc import Callable, Iterable
@@ -65,10 +66,20 @@ __all__ = [
 logger = logging.getLogger("argus")
 
 DEFAULT_MODEL = "gpt-4.1"  # measured in ship_eval/coverage and blind_eval
-# The second, independent verifier for a finding no rule backs. A reasoning model,
-# so its errors are not the first verifier's errors (ship_eval/coverage: gpt-4.1 +
-# o4-mini both agreeing kept 86% of semantic faults with 1 false flag in 29).
-SECOND_MODEL = "o4-mini"
+# The second, independent verifier for a finding no rule backs (ship_eval/coverage:
+# gpt-4.1 + o4-mini both agreeing kept 86% of semantic faults with 1 false flag in 29).
+# o4-mini was deprecated by OpenAI (T2), which silently turned every two-model fail
+# into an advisory; gpt-4.1-mini was re-measured on the new-dev suite (F01 / F06c /
+# F08 caught, 9 clean cases stayed clean). `$ARGUS_REVIEW_SECOND_MODEL` overrides it
+# so the next deprecation does not need a release. Anthropic / Gemini keys remap it
+# by tier (`providers.resolve_model`: "mini" = cheap).
+SECOND_MODEL = "gpt-4.1-mini"
+
+
+def _second_model() -> str:
+    return os.environ.get("ARGUS_REVIEW_SECOND_MODEL") or SECOND_MODEL
+
+
 _CONFIDENCE = 0.7
 _MAX_STR = 1500
 _MAX_LIST = 30
@@ -398,7 +409,7 @@ class Reviewer:
 
     purposes: dict[str, str]
     model: str = DEFAULT_MODEL
-    second_model: str = SECOND_MODEL
+    second_model: str = field(default_factory=_second_model)
     max_findings: int = 8
     # The sampling every call runs under (argus.determinism): temperature 0.0, no seed
     # unless set. Each verified item is stamped with whether its calls were deterministic.
@@ -439,7 +450,9 @@ class Reviewer:
         reported = reported[: self.max_findings]
         last_row = {r.node: r for r in rows}
 
-        def verify(f: dict[str, Any]) -> tuple[dict[str, Any], bool, str, bool, dict[str, Any]]:
+        def verify(
+            f: dict[str, Any],
+        ) -> tuple[dict[str, Any], bool, str, bool, dict[str, Any], str | None]:
             row = last_row[f["node"]]
             ctx = {
                 "step": f["node"],
@@ -461,16 +474,16 @@ class Reviewer:
             )
             real, how = _decide(verdict)
             stamps = [_stamp_of(reply), _stamp_of(verdict)]
-            both = False
+            both, second_error = False, None
             if real:
-                both, second = self._second_opinion(user, **sampling)
+                both, second, second_error = self._second_opinion(user, **sampling)
                 if both:  # the second model's call is part of what made this item fail CI
                     stamps.append(second)
-            return f, real, how, both, determinism.combine(stamps)
+            return f, real, how, both, determinism.combine(stamps), second_error
 
         verified: dict[str, list[dict[str, Any]]] = {}
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for f, real, how, both, stamp in pool.map(verify, reported):
+            for f, real, how, both, stamp, second_error in pool.map(verify, reported):
                 if real:
                     verified.setdefault(f["node"], []).append(
                         {
@@ -479,6 +492,9 @@ class Reviewer:
                             "why": str(f.get("why") or "")[:500],
                             "correction": how[:300],
                             "two_models": both,
+                            # Why the second model said nothing, so a dead model is not
+                            # mistaken for a disagreement (T2).
+                            **({"second_verifier_error": second_error} if second_error else {}),
                             **stamp,
                         }
                     )
@@ -488,10 +504,13 @@ class Reviewer:
         """``cache=`` for a call, only when the cache is on (a stubbed transport keeps working)."""
         return {} if self.cache is None else {"cache": self.cache, "whole": whole}
 
-    def _second_opinion(self, user: str, **sampling: Any) -> tuple[bool, dict[str, Any]]:
-        """Does the second model verify it too, and the stamp of that call? An error is a
-        no, never a failed review: this path can only add a fail, so losing it must not
-        cost the rules' verdict."""
+    def _second_opinion(
+        self, user: str, **sampling: Any
+    ) -> tuple[bool, dict[str, Any], str | None]:
+        """Does the second model verify it too, the stamp of that call, and the error if
+        it could not be asked? An error is a no, never a failed review: this path can
+        only add a fail, so losing it must not cost the rules' verdict. It is a warning,
+        not a silent INFO line: a dead model turns every two-model fail into advisory."""
         try:
             reply = _complete(
                 self.second_model,
@@ -501,10 +520,15 @@ class Reviewer:
                 **sampling,
                 **self._cache_kwargs(_is_verifier_reply),
             )
-            return _decide(reply)[0], _stamp_of(reply)
+            return _decide(reply)[0], _stamp_of(reply), None
         except Exception as exc:  # noqa: BLE001
-            logger.info("argus: second verifier unavailable (%s); finding stays advisory", exc)
-            return False, determinism.stamp_from_record({})
+            error = f"{self.second_model}: {exc}"[:300]
+            logger.warning(
+                "argus: second verifier unavailable (%s); finding stays advisory. "
+                "Set ARGUS_REVIEW_SECOND_MODEL to a model your key can call.",
+                error,
+            )
+            return False, determinism.stamp_from_record({}), error
 
 
 def _num(v: Any) -> float:

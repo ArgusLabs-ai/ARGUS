@@ -19,7 +19,7 @@ from langgraph.graph import END, START, StateGraph
 
 from argus import ArgusRecorder
 from argus.check import evaluate_run
-from argus.review import _decide
+from argus.review import SECOND_MODEL, Reviewer, _decide
 from argus.storage import load_run
 
 pytestmark = pytest.mark.integration
@@ -101,7 +101,7 @@ def _stub(
     second=False,
     second_boom=False,
 ):
-    """The reviewer's transport. ``second`` is what the second model (o4-mini) says."""
+    """The reviewer's transport. ``second`` is what the second model (SECOND_MODEL) says."""
     calls = {"checker": 0, "verifier": 0, "second": 0}
 
     def fake(model, system, user, max_tokens):
@@ -122,10 +122,10 @@ def _stub(
                     for n in report
                 ]
             }
-        if model == "o4-mini":
+        if model == SECOND_MODEL:
             calls["second"] += 1
             if second_boom:
-                raise RuntimeError("o4-mini not available")
+                raise RuntimeError(f"{SECOND_MODEL} has been deprecated")
             return {"real_defect": second, "correct_value": correction if second else None}
         calls["verifier"] += 1
         return {"real_defect": real, "correct_value": correction, "arithmetic": arithmetic}
@@ -452,6 +452,24 @@ def test_a_second_model_outage_is_advisory_not_a_lost_review(monkeypatch):
     record, verdict = _grade(_graph(FALSE_CLAIM))
     assert verdict.failing_nodes == ("draft_reply",)  # D14 + first verifier still confirm
     assert not any(f.type == "review_verified" for f in record.findings)
+
+
+def test_a_second_model_outage_is_visible(monkeypatch, caplog):
+    """T2: a dead second model used to be an INFO log only, so two-model fails
+    silently stopped. It must warn and leave the reason on the item."""
+    _stub(monkeypatch, report=["classify", "draft_reply"], second_boom=True)
+    with caplog.at_level("WARNING", logger="argus"):
+        record, _verdict = _grade(_graph(FALSE_CLAIM))
+    assert "second verifier" in caplog.text and "deprecated" in caplog.text
+    items = [i for s in record.steps for i in s.review]
+    assert items and all("deprecated" in i["second_verifier_error"] for i in items)
+
+
+def test_the_default_second_model_is_not_deprecated_and_can_be_overridden(monkeypatch):
+    assert SECOND_MODEL != "o4-mini"
+    assert Reviewer(purposes={}).second_model == SECOND_MODEL
+    monkeypatch.setenv("ARGUS_REVIEW_SECOND_MODEL", "gpt-5-mini")
+    assert Reviewer(purposes={}).second_model == "gpt-5-mini"
 
 
 def test_the_second_model_is_only_asked_when_the_first_verified(monkeypatch):

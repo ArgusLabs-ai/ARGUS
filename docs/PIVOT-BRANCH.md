@@ -2078,3 +2078,16 @@ session roll-up a run with no active steps and a root error (not a cancel) is `c
 watcher path can reach it: `grading.finish` already refuses an empty trace.
 
 Tests: `tests/test_watcher_resume.py`.
+
+## The reviewer's second model: o4-mini was deprecated (T2)
+
+OpenAI retired `o4-mini`. `_second_opinion` treated the error as "no" and logged it at INFO, so
+every finding that needed two models to agree stayed advisory and never failed CI, with nothing
+on stderr. `SECOND_MODEL` is now `gpt-4.1-mini` (re-measured on the new-dev suite: F01, F06c,
+F08 fail; 9 clean cases stay clean), `$ARGUS_REVIEW_SECOND_MODEL` overrides it, and an
+unavailable second model is a `logger.warning` naming the override plus `second_verifier_error`
+on the item. The two-model rule is unchanged: a dead second model still never fails CI.
+
+Side effect: `gpt-4.1-mini` takes temperature and seed, so a two-model item can now be stamped
+`deterministic` and cached. `test_determinism` / `test_verdict_cache` pin `o4-mini` through the
+env var where a test is about reasoning models.

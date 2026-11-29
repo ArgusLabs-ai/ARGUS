@@ -125,9 +125,9 @@ class _ReviewWire:
                     }
                 ]
             }
-        # a verifier; the second model is the reasoning model, o4-mini
+        # a verifier; the second model is gpt-4.1-mini (or o4-mini when a test pins it)
         model = payload.get("model", "") + url  # Gemini names the model in the URL
-        second = model.startswith("o4") or "haiku" in model or "flash" in model
+        second = model.startswith(("o4", "gpt-4.1-mini")) or "haiku" in model or "flash" in model
         real = self.second if second else True
         return {"real_defect": real, "correct_value": "the exact fix" if real else None}
 
@@ -428,17 +428,26 @@ class TestTheRunReviewer:
         assert item["two_models"] is False
         assert (item["deterministic"], item["temperature"], item["seed"]) == (True, 0.0, 7)
         assert item["system_fingerprint"] == "fp_abc"
-        # the checker and the verifier ran seeded; the second model (o4-mini) was asked too
+        # the checker and the verifier ran seeded; the second model was asked too, seeded
         assert [(p["model"], p.get("seed")) for p in wire.payloads] == [
             ("gpt-4.1", 7),
             ("gpt-4.1", 7),
-            ("o4-mini", None),
+            ("gpt-4.1-mini", 7),
         ]
         assert determinism.status(record) == "deterministic"
 
-    def test_an_item_the_second_model_confirmed_is_not_deterministic(self, monkeypatch):
+    def test_an_item_the_default_second_model_confirmed_is_deterministic(self, monkeypatch):
+        """gpt-4.1-mini takes the seed, so a two-model item can claim determinism."""
+        monkeypatch.setenv("ARGUS_JUDGE_SEED", "7")
+        _ReviewWire(monkeypatch, second=True)
+        _, (item,) = _review()
+        assert item["two_models"] is True
+        assert (item["deterministic"], item["temperature"], item["seed"]) == (True, 0.0, 7)
+
+    def test_an_item_a_reasoning_second_model_confirmed_is_not_deterministic(self, monkeypatch):
         """o4-mini takes no temperature and no seed, and its call is part of what fails CI."""
         monkeypatch.setenv("ARGUS_JUDGE_SEED", "7")
+        monkeypatch.setenv("ARGUS_REVIEW_SECOND_MODEL", "o4-mini")
         _ReviewWire(monkeypatch, second=True)
         _, (item,) = _review()
         assert item["two_models"] is True
