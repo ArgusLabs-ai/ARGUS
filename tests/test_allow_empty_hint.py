@@ -112,3 +112,15 @@ def test_each_field_gets_its_own_writers_readers():
     shown = _show(record)
     assert '"documents": {"readers": [\'write\']' in shown
     assert '"hits": {"readers": [\'rank\']' in shown
+
+
+@pytest.mark.unit
+def test_a_tool_payload_beside_a_real_empty_field_keeps_the_hint():
+    """Bugbot on #222: `documents: []` plus the tool's own `searchtool.hits` is the
+    common retrieve shape; allow_empty on documents clears both (#129)."""
+    record = _crafted(
+        [("search", "documents"), ("search", "searchtool.hits")],
+        {"search": {"documents": []}, "write": {"answer": "none"}},
+        {"search": ["write"], "write": []},
+    )
+    assert "\"documents\": {\"readers\": ['write']" in _show(record)
