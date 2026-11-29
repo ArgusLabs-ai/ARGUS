@@ -550,6 +550,9 @@ class ArgusWatcher:
         mark_checkpoint_resumed(checkpoint_run_id)
         if self._session is not None:
             self._session.reset_for_resume(checkpoint_run_id)
+            # reset_for_resume clears `_completed`, so the invoke below does not
+            # go through begin_new_run, the usual re-arm point.
+            self._rearm_http_recorder()
         app.invoke(resume_input, config, **kwargs)
         self.finalize()
 

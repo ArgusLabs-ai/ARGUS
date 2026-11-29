@@ -54,3 +54,19 @@ def test_resume_without_config_is_not_a_clean_zero_step_run():
         assert not (record.overall_status == "clean" and not record.steps)
         assert record.complete is False
         assert evaluate_run(record).passed is False
+
+
+@pytest.mark.integration
+def test_resume_rearms_http_recording():
+    """The paused run's finalize tore the HTTP recorder down; the resumed half must
+    record again (Bugbot on #210)."""
+    w = ArgusWatcher()
+    app = w.attach(_hitl_graph())
+    cfg = {"configurable": {"thread_id": "t-44"}}
+    app.invoke({"request": "order 79"}, cfg)
+    assert w._http_recorder is None  # torn down by the paused run's finalize
+    armed = []
+    real = w._rearm_http_recorder
+    w._rearm_http_recorder = lambda: (armed.append(True), real())[1]
+    w.resume(w.run_id, app, Command(resume="yes"), config=cfg)
+    assert armed
