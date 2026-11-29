@@ -128,3 +128,27 @@ def test_field_kinds_unwraps_not_required():
     g.add_edge(START, "n_")
     g.add_edge("n_", END)
     assert _field_kinds(g.compile()) == {"docs": "list", "n": "int"}
+
+
+class _Odd(TypedDict, total=False):
+    weird: [int]  # an unhashable annotation (a list used as a type)
+    docs: list[str]
+
+
+class _Fwd(TypedDict, total=False):
+    later: NotDefinedAnywhere  # noqa: F821 — a TYPE_CHECKING-only forward ref
+    docs: list[str]
+    count: int
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("schema", "want"), [(_Odd, {"docs": "list"}), (_Fwd, {"docs": "list", "count": "int"})]
+)
+def test_field_kinds_never_raises_and_keeps_the_fields_it_can_read(schema, want):
+    """Bugbot on #214: an odd annotation escaped attach(); one unresolvable hint
+    made get_type_hints fail and every kind was dropped."""
+    from types import SimpleNamespace
+
+    app = SimpleNamespace(builder=SimpleNamespace(state_schema=schema))
+    assert _field_kinds(app) == want
