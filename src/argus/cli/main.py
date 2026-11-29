@@ -313,11 +313,18 @@ _WHEN_TO_USE = [
     ("diff", "verify a fix actually changed behaviour between runs"),
 ]
 
+# One sentence for every --app (T16): both shapes load, the compiled graph is
+# what users return.
+_FACTORY_HELP = (
+    "'module.path:factory_fn' — a zero-arg callable returning your compiled graph "
+    "(or a StateGraph, which ARGUS compiles)."
+)
+
 _OPTIONS = [
     (
         "replay  --app  module.path:fn",
         "str",
-        "zero-arg callable returning StateGraph or CompiledGraph",
+        "zero-arg callable returning your compiled graph (or a StateGraph)",
     ),
     ("replay  --set  path=value", "str", "patch a state value before replaying (repeatable)"),
     ("replay  --delete  path", "str", "drop a state field before replaying (repeatable)"),
@@ -601,7 +608,7 @@ def cmd_replay(
     app: Annotated[
         Optional[str],
         typer.Option(
-            help="'module.path:factory_fn' — zero-arg callable returning a StateGraph.",
+            help=_FACTORY_HELP,
         ),
     ] = None,
     only: Annotated[
@@ -694,7 +701,7 @@ def cmd_ui(
     app: Annotated[
         Optional[str],
         typer.Option(
-            help="'module.path:factory_fn' — zero-arg callable returning a StateGraph. Enables replay from the UI.",  # noqa: E501
+            help=f"{_FACTORY_HELP} Enables replay from the UI.",
         ),
     ] = None,
 ) -> None:
@@ -707,7 +714,7 @@ def cmd_open_ui(
     app: Annotated[
         Optional[str],
         typer.Option(
-            help="'module.path:factory_fn' — zero-arg callable returning a StateGraph. Enables replay from the UI.",  # noqa: E501
+            help=f"{_FACTORY_HELP} Enables replay from the UI.",
         ),
     ] = None,
 ) -> None:
