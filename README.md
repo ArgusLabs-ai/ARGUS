@@ -68,7 +68,7 @@ argus fix <id>     # paste-ready prompt for the root-cause node
 argus ui
 ```
 
-Empty dashboard → wrong directory or no run yet. Check project root or `$ARGUS_DIR`.
+Empty dashboard → wrong directory or no run yet. Check the project root, or set `$ARGUS_DIR` to the folder that contains .argus/ (not the `.argus` folder itself: `ARGUS_DIR=/p/.argus` would write `/p/.argus/.argus/runs`).
 
 **Optional** — `argus key set` for the LLM judge. Skip it and you still get heuristics.
 

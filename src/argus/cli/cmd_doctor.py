@@ -91,7 +91,8 @@ def _check_storage() -> tuple[bool, str]:
     stored_runs = runs_dir(create=False)
     hint = (
         "If you expected runs: invoke the app ArgusRecorder().attach(graph) returns; "
-        "files go under the project root (git / pyproject.toml / $ARGUS_DIR), "
+        "files go under the project root (git / pyproject.toml, or $ARGUS_DIR = "
+        "the folder that contains .argus/, not the .argus folder itself), "
         "not the process cwd; cyclic graphs persist when invoke() returns "
         "(no finalize() needed with attach()); "
         "install with pip install argus-agents so the argus command is available."

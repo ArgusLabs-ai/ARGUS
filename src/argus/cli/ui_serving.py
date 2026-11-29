@@ -26,7 +26,7 @@ def format_ui_startup_lines(runs_dir: Path, run_count: int) -> list[str]:
         lines.append(
             "warning: 0 runs found under this .argus. Run the graph through "
             "ArgusRecorder().attach() first, then argus show last. If you already ran: "
-            "check cwd vs project root, or $ARGUS_DIR."
+            "check cwd vs project root, or $ARGUS_DIR (the folder that contains .argus/)."
         )
     return lines
 
