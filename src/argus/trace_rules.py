@@ -896,7 +896,26 @@ def _d15(events: list[Any]) -> list[Hit]:
 
 # ── entry point ──────────────────────────────────────────────────────────────
 
-_STEP_RULES = (_d1, _tools, _baseline_rules, _model_output, _d12, _d13, _d14)
+def _d18(e: Any, field_kinds: Mapping[str, str], **_: Any) -> Iterator[tuple[str, str, str]]:
+    """A field the state schema declares as a list / dict / number, written as a string.
+
+    The schema is the contract every reader was written against (T7, F03:
+    ``documents: List[str]`` returned as ``json.dumps([...])``). A ``str`` field
+    holding JSON is not this rule's business — that stays ``json_in_string``.
+    """
+    for k, v in _update(e).items():
+        kind = field_kinds.get(str(k))
+        if kind and isinstance(v, str):
+            yield (
+                "type_drift",
+                k,
+                f"wrote `{k}` as a string ({v[:60]!r}); the state schema declares {kind}, "
+                f"so every reader gets text where it expects a {kind}",
+            )
+            return
+
+
+_STEP_RULES = (_d1, _d18, _tools, _baseline_rules, _model_output, _d12, _d13, _d14)
 
 
 def run_rules(
@@ -906,6 +925,7 @@ def run_rules(
     node_state_keys: Mapping[str, Iterable[str]] | None = None,
     consumers: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
+    field_kinds: Mapping[str, str] | None = None,
     keep: Callable[[Hit], bool] | None = None,
 ) -> list[Hit]:
     """Every rule over one finished run. Steps after an earlier origin are skipped.
@@ -926,6 +946,7 @@ def run_rules(
         "node_state_keys": {k: list(v) for k, v in (node_state_keys or {}).items()},
         "allow_empty_fields": allow_empty,
         "baseline": baseline,
+        "field_kinds": dict(field_kinds or {}),
         "performed": _performed(ran),
         "written": {k for e in ran for k in _update(e)},
         "declared": {str(k).split(".")[0] for k in (consumers or {})},

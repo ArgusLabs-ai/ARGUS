@@ -43,7 +43,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from typing import Any, Callable
+from typing import Annotated, Any, Callable, get_args, get_origin
 from uuid import UUID
 
 from argus import determinism, storage, verdict_cache
@@ -282,6 +282,35 @@ def _reducer_fields(app: Any) -> dict[str, Any]:
         return extract_reducer_fields(builder)
     except Exception:
         return {}
+
+
+# Declared state types a string can never satisfy (T7). Unions / Optional / Any
+# are skipped: the schema then allows more than one shape and a string may fit.
+_KIND_OF = {list: "list", tuple: "list", set: "list", dict: "dict", int: "int", float: "float"}
+
+
+def _field_kinds(app: Any) -> dict[str, str]:
+    """``{field: "list" | "dict" | "int" | "float"}`` from the graph's state schema.
+
+    Best-effort and read-only, like :func:`_reducer_fields`: no schema, or one we
+    cannot read, means no type rule — never a failed recording. ``bool`` is left
+    out (a subclass of ``int``, and ``"true"`` is rarely a contract break worth CI).
+    """
+    from argus.utils.type_introspection import extract_fields
+
+    try:
+        fields = extract_fields(getattr(getattr(app, "builder", None), "state_schema", None))
+    except Exception:
+        return {}
+    kinds: dict[str, str] = {}
+    for name, info in fields.items():
+        hint = info.get("type")
+        if get_origin(hint) is Annotated:
+            hint = get_args(hint)[0]
+        kind = _KIND_OF.get(get_origin(hint) or hint)
+        if kind:
+            kinds[name] = kind
+    return kinds
 
 
 def _subgraph_shape(
@@ -541,6 +570,7 @@ class ArgusRecorder(BaseCallbackHandler):
         # inner node -> its own subgraph's state keys (trace_rules D1)
         self._inner_keys: dict[str, list[str]] = {}
         self._reducers: dict[str, Any] = {}
+        self._field_kinds: dict[str, str] = {}
         self._judge = False
 
     # ── attach ──────────────────────────────────────────────────────────────
@@ -593,6 +623,7 @@ class ArgusRecorder(BaseCallbackHandler):
         ) = _subgraph_shape(app, self._ambiguous)
         self._inner_keys = _inner_state_keys(app, self._subgraph_nodes)
         self._reducers = _reducer_fields(app)
+        self._field_kinds = _field_kinds(app)
         self._unmapped = _unmapped_branch_sources(app)
         self._reviewer = self._resolve_reviewer()
         self._judge = False if self._reviewer is not None else self._resolve_judge()
@@ -621,6 +652,7 @@ class ArgusRecorder(BaseCallbackHandler):
             expected=self._expected,
             judge_score_floor=self._judge_score_floor,
             agent=self._agent_name,
+            field_kinds=self._field_kinds,
         )
 
     def _resolve_reviewer(self) -> Reviewer | None:

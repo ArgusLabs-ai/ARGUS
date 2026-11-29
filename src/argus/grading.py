@@ -85,6 +85,7 @@ def new_session(
     expected: dict[str, Any] | None = None,
     judge_score_floor: float | None = None,
     agent: str | None = None,
+    field_kinds: dict[str, str] | None = None,
 ) -> ArgusSession:
     """A session for one graph run, ready for ``on_node_start`` / ``on_node_end``.
 
@@ -136,6 +137,7 @@ def new_session(
     session.consumers = dict(consumers or {})
     session.node_state_keys = dict(node_state_keys or {})
     session.baseline = baseline
+    session.field_kinds = dict(field_kinds or {})
     session.reviewer = reviewer
     # The caller owns finalize: the ledger and contextual layers run over the
     # complete trace, before the run is graded and saved.
@@ -191,6 +193,7 @@ def finish(
         node_state_keys=session.node_state_keys,
         consumers=consumers,
         baseline=session.baseline,
+        field_kinds=session.field_kinds,
         keep=keep,
     )
     stand, demoted = split_hits(hits, review)
