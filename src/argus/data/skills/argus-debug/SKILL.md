@@ -132,6 +132,7 @@ Tests that never invoke a graph are unchanged.
 
 - Directory: `<project-root>/.argus/runs/<run-id>.json`
 - Project root: nearest ancestor with `.git` or `pyproject.toml`, or `$ARGUS_DIR`
+  (the folder that contains .argus/, not the `.argus` folder itself)
 - Each file is a full `RunRecord` (nodes, I/O, inspections, root-cause chain)
 
 ## Debug a failed or empty run
