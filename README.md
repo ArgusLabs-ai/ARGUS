@@ -66,9 +66,16 @@ Same as always. Failures print in the terminal; clean runs stay silent.
 argus show last
 argus fix <id>     # paste-ready prompt for the root-cause node
 argus ui
+argus replay <id> <node> --app mypkg.graph:build   # build() returns your compiled graph
 ```
 
 Empty dashboard → wrong directory or no run yet. Check the project root, or set `$ARGUS_DIR` to the folder that contains .argus/ (not the `.argus` folder itself: `ARGUS_DIR=/p/.argus` would write `/p/.argus/.argus/runs`).
+
+**No code change at all:** `pytest --argus` records every LangGraph run your tests make and fails a test whose run was not clean. In CI, `argus check last` (or the [GitHub Action](#github-action)) is the gate.
+
+**Dropped or blanked fields** (a node forgets `audience`, writes `contact.email: ""`) are checked once you say who reads them: `ArgusRecorder(consumers={"audience": ["write"]})`. `argus consumers last --write argus.consumers.json` drafts the map from a run. See [Declaring who reads what](#declaring-who-reads-what).
+
+**Telemetry** sends the shape of each run, never its values, and is on by default. Turn it off with `argus telemetry off` or `ARGUS_TELEMETRY=0` ([details](#telemetry-shapes-never-values)).
 
 **Optional** — `argus key set` for the LLM judge. Skip it and you still get heuristics.
 
@@ -328,6 +335,30 @@ callback, and its errors are never graded. Pass the node's `config` on
 (`async def node(state, config)` … `await tool.ainvoke(args, config)`), call
 `report_tool_call`, or run 3.11+. `attach` logs a warning naming your async nodes when this
 applies.
+
+### Checkpointers, interrupts and resume
+
+`attach()` keeps the compiled app's checkpointer, store, cache and interrupt settings. ARGUS
+tracks each graph run by its own `run_id`; it does not key off your `thread_id`. Invoke and
+resume exactly as you would without ARGUS:
+
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+
+app = ArgusRecorder().attach(graph.compile(checkpointer=InMemorySaver()))
+cfg = {"configurable": {"thread_id": "order-77"}}
+app.invoke({"request": "refund order 77"}, cfg)   # pauses at interrupt()
+app.invoke(Command(resume="yes"), cfg)            # same thread_id
+```
+
+- An `interrupt()` pause is saved as `interrupted`, not `crashed`, and passes `argus check`
+  as long as every step before the pause passed.
+- The resumed run is its own run file with `parent_run_id` set to the paused run (same
+  process); `argus show <resumed-id>` prints the whole chain.
+- `ArgusRecorder` has no `resume()` helper: resume with `invoke(Command(resume=...), config)`.
+- On the legacy watcher, pass the config: `watcher.resume(run_id, app, Command(resume="yes"),
+  config=cfg)`. Without `thread_id` LangGraph cannot find the thread.
 
 ### `ArgusWatcher` (legacy path)
 
