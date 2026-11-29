@@ -52,7 +52,7 @@ Rules that follow from the table:
 | Status | Meaning |
 |---|---|
 | `clean` | No active node is `crashed`, `interrupted`, `fail`, `semantic_fail`, or `degraded_input`, and no active node has a silent failure or tool failure in its inspection. With `interrupted` (below), the only values that can pass `argus check` and `pytest --argus`. |
-| `crashed` | At least one active node is `crashed`. |
+| `crashed` | At least one active node is `crashed`, or the graph raised before any node ran (zero steps and a root error — e.g. `ArgusWatcher.resume()` on a checkpointer graph without `config`). |
 | `interrupted` | No crash, but at least one active node is `interrupted` (a human-in-the-loop pause). Passes `argus check` only when every other active step is `pass`: `interrupted` outranks `silent_failure` in this roll-up, so the gate checks the steps itself. Under `ArgusRecorder`, the `Command(resume=...)` run on the same `thread_id` is saved with `parent_run_id` set to this run. |
 | `silent_failure` | No crash or interrupt, but at least one active node is `fail`, `semantic_fail`, or `degraded_input`, **or** has `inspection.is_silent_failure` / `inspection.has_tool_failure`. |
 
