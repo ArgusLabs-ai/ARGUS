@@ -124,3 +124,33 @@ def test_a_real_exception_is_still_crashed():
     record = load_run(recorder.run_ids[-1])
     assert record.overall_status == "crashed"
     assert evaluate_run(record).passed is False
+
+
+@pytest.mark.unit
+def test_grading_blame_keeps_the_pause_and_still_fails_the_gate():
+    """A rule that blames the paused step must not erase `interrupted` (the resume
+    link reads it), and its critical inspection must still fail the gate."""
+    from types import SimpleNamespace
+
+    from conftest import make_event, make_run_record
+
+    from argus.grading import _apply_hits, _blame_origins
+
+    for blame in ("hit", "origin"):
+        paused = make_event("approve", status="interrupted", step_index=1)
+        if blame == "hit":
+            _apply_hits(
+                [
+                    SimpleNamespace(
+                        event=paused, evidence="e", failure_type="error_response", field_name="x"
+                    )
+                ]
+            )
+        else:
+            session = SimpleNamespace(_events=[paused])
+            _blame_origins(session, [SimpleNamespace(node="approve", field_path="x", reason="r")])
+        assert paused.status == "interrupted"
+        record = make_run_record(
+            events=[make_event("draft", step_index=0), paused], status="interrupted"
+        )
+        assert evaluate_run(record).passed is False

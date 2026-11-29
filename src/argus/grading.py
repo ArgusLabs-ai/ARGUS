@@ -279,7 +279,9 @@ def _blame_origins(session: ArgusSession, findings: list[Finding]) -> None:
             insp.message = finding.reason
         elif finding.reason not in insp.message:
             insp.message = f"{insp.message}; {finding.reason}"
-        if not (created and event.status == "crashed"):
+        # A crashed step keeps `crashed`; a HITL pause keeps `interrupted` (the
+        # resume link reads it). The critical inspection still fails the gate.
+        if event.status != "interrupted" and not (created and event.status == "crashed"):
             event.status = "fail"
 
 
@@ -379,7 +381,7 @@ def _apply_hits(hits: list[Hit]) -> None:
         insp.has_tool_failure = True
         insp.is_silent_failure = True
         insp.severity = "critical"
-        if event.status != "crashed":
+        if event.status not in ("crashed", "interrupted"):
             event.status = "fail"
 
 
