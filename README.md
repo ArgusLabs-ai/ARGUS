@@ -498,7 +498,7 @@ arithmetic to code. What survives is *verified*.
 | heuristic failure | yes | **fail** |
 | heuristic failure | no | pass (kept as a warning) |
 | a warning (e.g. `{customer_name}` left in a reply) | yes | **fail** (`review_confirmed`) |
-| nothing | yes, and a second, different model (`o4-mini`) verifies it too | **fail** (`review_verified`) |
+| nothing | yes, and a second model (`gpt-4.1-mini`; override with `ARGUS_REVIEW_SECOND_MODEL`) verifies it too | **fail** (`review_verified`) |
 | nothing | yes, one model only | pass, with an advisory finding |
 | nothing | no | pass |
 
@@ -536,8 +536,8 @@ When the reviewer runs, the per-step judge below does not.
 temperature 0.0 and send no seed by default. Set `ARGUS_JUDGE_SEED=<int>` to pin
 one (for the per-step judge you can also use `ArgusConfig(judge_seed=...)`). A verdict then says
 it is *deterministic* only when the provider really took the seed (OpenAI and Gemini do,
-Anthropic and the hosted proxy do not, and OpenAI reasoning models like `o4-mini`, the default
-second model on an OpenAI key, take neither a temperature nor a seed, so a finding they
+Anthropic and the hosted proxy do not, and OpenAI reasoning models like `o4-mini`, if you set
+one as the second model, take neither a temperature nor a seed, so a finding they
 confirmed is never deterministic). Seeds are best effort: this
 records what was asked and whether it could hold, it does not promise identical replies.
 `argus show` and `argus check` print a `judge determinism:` line, `argus check --format json`
@@ -555,7 +555,11 @@ someone who can write to the database file cannot plant a verdict your run will 
 verdict text itself is readable, like the run files next to it. `ARGUS_VERDICT_CACHE=0` turns
 it off, `ARGUS_RUN_SALT=<name>` keeps (say) CI and local verdicts apart, and
 `ARGUS_VERDICT_KEY_FILE=<path>` points at a key you restore yourself (CI). The reviewer's second
-model (`o4-mini`) takes no seed, so it is always asked live.
+model (`gpt-4.1-mini` by default) is cached the same way; a reasoning model set through
+`ARGUS_REVIEW_SECOND_MODEL` takes no seed, so it is always asked live.
+
+If the second model cannot be called (deprecated, or not on your key), ARGUS logs a warning and
+records `second_verifier_error` on the item; that finding stays advisory rather than failing CI.
 
 ## Semantic Judge
 

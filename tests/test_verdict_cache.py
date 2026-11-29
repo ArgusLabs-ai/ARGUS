@@ -835,15 +835,17 @@ class TestRunReviewer:
         rec = ArgusRecorder(purposes=_PURPOSES)
         rec.attach(_graph()).invoke({"ticket": "refund A-1001"})
         (second,) = [i for s in load_run(rec.session.run_id).steps for i in s.review]
-        # the checker and the verifier did not go to the provider again; the second model is
-        # a reasoning model (no seed), so it is never cached and was asked live once more
-        assert len(wire.payloads) == before + 1
-        assert wire.payloads[-1]["model"] == "o4-mini"
+        # nothing went to the provider again: the second model (gpt-4.1-mini) takes the
+        # seed too, so its reply was cached with the checker's and the verifier's
+        assert len(wire.payloads) == before
         assert (second["cached"], second["deterministic"]) == (True, True)
         assert second["system_fingerprint"] == ""  # a cache hit keeps the verdict, not the reply
         assert (second["claim"], second["why"]) == (first["claim"], first["why"])
 
-    def test_an_item_the_second_model_confirmed_is_never_wholly_cached(self, monkeypatch, scope):
+    def test_an_item_a_reasoning_second_model_confirmed_is_never_wholly_cached(
+        self, monkeypatch, scope
+    ):
+        monkeypatch.setenv("ARGUS_REVIEW_SECOND_MODEL", "o4-mini")
         wire, _, (first,) = _review(monkeypatch, second=True)
         assert first["two_models"] is True and first["cached"] is False
         wire2 = _ReviewWire(monkeypatch, second=True)
