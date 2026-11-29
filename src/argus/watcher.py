@@ -315,7 +315,7 @@ class ArgusWatcher:
             try:
                 from argus.http_recorder import record_http
 
-                self._http_recorder_ctx = record_http()
+                self._http_recorder_ctx = record_http(warn_if_empty=False)
                 self._http_recorder = self._http_recorder_ctx.__enter__()
             except Exception:
                 pass  # HTTP recording is best-effort
@@ -373,7 +373,7 @@ class ArgusWatcher:
         try:
             from argus.http_recorder import record_http
 
-            self._http_recorder_ctx = record_http()
+            self._http_recorder_ctx = record_http(warn_if_empty=False)
             self._http_recorder = self._http_recorder_ctx.__enter__()
         except Exception:
             pass  # HTTP recording is best-effort

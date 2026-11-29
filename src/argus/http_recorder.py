@@ -402,8 +402,13 @@ def _unpatch_httpcore() -> None:
 
 
 @contextmanager
-def record_http() -> Generator[HttpRecorder, None, None]:
+def record_http(*, warn_if_empty: bool = True) -> Generator[HttpRecorder, None, None]:
     """Context manager that records all outbound HTTP calls.
+
+    ``warn_if_empty=False`` drops the "captured zero HTTP interactions" warning.
+    ArgusWatcher records by default, so a run with no HTTP calls is normal there
+    and the warning only read as a failure (T15). A direct caller opted in to
+    recording and keeps it.
 
     Usage::
 
@@ -443,7 +448,7 @@ def record_http() -> Generator[HttpRecorder, None, None]:
             pool_cls.urlopen = _original_urlopen
             _original_urlopen = None
         _unpatch_httpcore()
-        if not recorder.interactions:
+        if warn_if_empty and not recorder.interactions:
             logger.warning(
                 "argus record_http captured zero HTTP interactions — if this "
                 "workload uses httpx/requests, the traffic is not being seen "
