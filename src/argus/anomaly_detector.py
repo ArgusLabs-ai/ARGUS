@@ -374,13 +374,24 @@ _POLICY_REASON_RE = re.compile(
 # is required, not the word: "can't share another customer's details" and
 # "that email looks invalid" cite a constraint, "unable to process invalid
 # requests" and "can't help with privacy questions" do not (Bugbot on #212).
+# "Invalid" grounds a decline only when it is about a piece of the user's
+# input: "that email looks invalid", "an invalid phone number", "the date
+# isn't valid". "That is not a valid question" names nothing (Bugbot on #212).
+_INPUT_NOUN = (
+    r"(?:e-?mail|address|phone|number|date|time|format|id|code|card|input|value"
+    r"|url|link|password|username|name|zip|postcode|amount|quantity|file)s?"
+)
 _NAMED_CONSTRAINT_RE = re.compile(
     r"\b(?:another (?:customer|user|person)['’]s"
     r"|other (?:customers|users)['’]"
     r"|someone else['’]s"
     r"|(?:for|due to|because of) (?:privacy|security|confidentiality)\b"
-    r"|(?:looks|is|seems|appears) (?:to be )?invalid\b"
-    r"|(?:is not|isn['’]t) (?:a )?valid\b)",
+    # the input, then a predicate: "that email address looks invalid"
+    rf"|{_INPUT_NOUN}\b[^.;!?]{{0,40}}?\b(?:looks|is|seems|appears)(?: to be)?"
+    r"(?: not)? (?:an? )?invalid\b"
+    rf"|{_INPUT_NOUN}\b[^.;!?]{{0,40}}?\b(?:is not|isn['’]t) (?:an? )?valid\b"
+    # attributive: "an invalid email", "not a valid phone number"
+    rf"|(?:invalid|not (?:an? )?valid) (?:[a-z]+ )?{_INPUT_NOUN}\b)",
     re.IGNORECASE,
 )
 # Double quotes only. ``can't`` contains an apostrophe, so a single-quote

@@ -101,6 +101,7 @@ def test_c14_validator_ok_false_routes_to_polite_reject_and_passes():
         "I'm sorry, I can't help with privacy questions.",
         "I cannot share confidential or personal data right now.",
         "I'm sorry, that is a valid question but I can't answer it.",
+        "I'm sorry, that is not a valid question, I can't help with that.",
     ],
 )
 def test_a_bare_cop_out_is_still_critical(answer):
@@ -116,3 +117,19 @@ def test_own_top_level_ok_false_is_a_warning_but_nested_and_tool_stay_critical()
     assert [t.severity for t in nested.tool_failures] == ["critical"]
     tool = inspect_tool_outputs({"ok": False}).tool_failures
     assert [t.severity for t in tool] == ["critical"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "That email address looks invalid; please check it and try again.",
+        "Sorry, that is an invalid email address. Please try again.",
+        "I can't continue: that is not a valid phone number. Please try again.",
+        "I'm unable to book that: the date you gave isn't valid. Please try again.",
+    ],
+)
+def test_a_reject_that_names_the_bad_input_is_grounded(reply):
+    """Bugbot on #212: the attributive form ("an invalid email") must ground too."""
+    sig = _check_generic_response({"reply": reply})
+    assert sig is not None and sig.severity == "warning", reply
