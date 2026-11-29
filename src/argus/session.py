@@ -1915,8 +1915,14 @@ class ArgusSession:
                 self._root_error, (GeneratorExit, asyncio.CancelledError, KeyboardInterrupt)
             )
         )
+        # A graph LangGraph stopped at its recursion limit never finished: a loop
+        # that would not converge (a critic that never approves). Every step may
+        # look fine on its own, so the run itself is the failure (T17 / F05).
+        hit_recursion_limit = _GraphRecursionError is not None and isinstance(
+            self._root_error, _GraphRecursionError
+        )
         overall_status: RunStatus
-        if has_crash or raised_before_any_step:
+        if has_crash or raised_before_any_step or hit_recursion_limit:
             overall_status = "crashed"
         elif has_interrupt:
             overall_status = "interrupted"
@@ -1935,9 +1941,6 @@ class ArgusSession:
         # records either as the root error).
         cancelled = isinstance(
             self._root_error, (GeneratorExit, asyncio.CancelledError, KeyboardInterrupt)
-        )
-        hit_recursion_limit = _GraphRecursionError is not None and isinstance(
-            self._root_error, _GraphRecursionError
         )
         if hit_recursion_limit:
             # Still an unfinished, failing run; it just names its cause (T17).

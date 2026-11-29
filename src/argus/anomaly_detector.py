@@ -383,6 +383,11 @@ _INPUT_NOUN = (
     r"(?:e-?mail(?: address)?|phone(?: number)?|date|card(?: number)?|url|link"
     r"|password|username|zip(?: code)?|post(?:al )?code|address)"
 )
+# One optional modifier ("billing address", "expiry date"), and no clause break
+# between the noun and its predicate: ". ; ! ? ," or a coordinating "and / but /
+# or" ("I can't update the address and the request is invalid" is two clauses).
+_MODIFIER = r"(?:[a-z-]+ )?"
+_SAME_CLAUSE = r"(?:(?!\b(?:and|but|or)\b)[^.;!?,]){0,40}?"
 _NAMED_CONSTRAINT_RE = re.compile(
     r"\b(?:another (?:customer|user|person)['’]s"
     r"|other (?:customers|users)['’]"
@@ -390,12 +395,12 @@ _NAMED_CONSTRAINT_RE = re.compile(
     r"|(?:for (?:privacy|security|confidentiality) (?:reasons|purposes)"
     r"|(?:due to|because of) (?:privacy|security|confidentiality))\b"
     # determiner + input, then a predicate in the same clause (no comma)
-    rf"|(?:that|this|the|your) {_INPUT_NOUN}\b[^.;!?,]{{0,40}}?"
+    rf"|(?:that|this|the|your) {_MODIFIER}{_INPUT_NOUN}\b{_SAME_CLAUSE}"
     r"\b(?:looks|is|seems|appears)(?: to be)?(?: not)? (?:an? )?invalid\b"
-    rf"|(?:that|this|the|your) {_INPUT_NOUN}\b[^.;!?,]{{0,40}}?"
+    rf"|(?:that|this|the|your) {_MODIFIER}{_INPUT_NOUN}\b{_SAME_CLAUSE}"
     r"\b(?:is not|isn['’]t) (?:an? )?valid\b"
-    # attributive: "an invalid email address", "not a valid phone number"
-    rf"|(?:invalid|not (?:an? )?valid) {_INPUT_NOUN}\b)",
+    # attributive: "an invalid expiry date", "not a valid phone number"
+    rf"|(?:invalid|not (?:an? )?valid) {_MODIFIER}{_INPUT_NOUN}\b)",
     re.IGNORECASE,
 )
 # Double quotes only. ``can't`` contains an apostrophe, so a single-quote

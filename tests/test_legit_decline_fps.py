@@ -107,6 +107,7 @@ def test_c14_validator_ok_false_routes_to_polite_reject_and_passes():
         "I searched for privacy settings but I can't find anything.",
         "I can't help at this time, the request is invalid.",
         "I'm unable to find a valid value for that.",
+        "I can't update the address and the request is invalid.",
     ],
 )
 def test_a_bare_cop_out_is_still_critical(answer):
@@ -132,6 +133,8 @@ def test_own_top_level_ok_false_is_a_warning_but_nested_and_tool_stay_critical()
         "Sorry, that is an invalid email address. Please try again.",
         "I can't continue: that is not a valid phone number. Please try again.",
         "I'm unable to book that: the date you gave isn't valid. Please try again.",
+        "Sorry, your billing address looks invalid. Please try again.",
+        "I can't continue: that is an invalid expiry date. Please try again.",
     ],
 )
 def test_a_reject_that_names_the_bad_input_is_grounded(reply):
