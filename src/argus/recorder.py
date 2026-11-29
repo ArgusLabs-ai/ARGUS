@@ -53,7 +53,7 @@ from argus.judge_api import check_floor
 from argus.llm_tracker import call_from_llm_outputs, usage_from_calls
 from argus.models import LLMCallInfo, ToolFailure
 from argus.review import Reviewer
-from argus.session import ArgusSession
+from argus.session import ArgusSession, _GraphInterrupt
 from argus.trace_rules import is_baseline
 from argus.utils.ids import resolve_agent
 
@@ -515,6 +515,12 @@ class ArgusRecorder(BaseCallbackHandler):
         # inputs, which is worse than no verdict.
         self._roots: dict[UUID, ArgusSession] = {}
         self._root_of: dict[UUID, UUID] = {}
+        # A HITL pause and its `Command(resume=...)` are two graph runs on one
+        # checkpointer thread. Root run -> its thread_id, and thread_id -> the
+        # run that paused there, so the resumed run gets `parent_run_id` (T1).
+        # ponytail: in-process only; a resume in another process stays unlinked.
+        self._thread_of: dict[UUID, str] = {}
+        self._paused: dict[str, str] = {}
         # Every chain run_id -> the node name it belongs to, so a step's inner
         # runnables are recognised however deeply they nest.
         self._node_of: dict[UUID, str] = {}
@@ -704,8 +710,13 @@ class ArgusRecorder(BaseCallbackHandler):
             # The graph run itself (no node name, no parent) — the run boundary.
             if run_id == root:
                 started = self._new_session()
+                thread = (metadata or {}).get("thread_id")
                 with self._lock:
                     self._roots[root] = started
+                    if thread is not None:
+                        self._thread_of[root] = str(thread)
+                        if getattr(inputs, "resume", None) is not None:
+                            started.parent_run_id = self._paused.pop(str(thread), None)
                 self.session = started
                 _register_run_start(self)
                 started.capture_state(_state_input(inputs))
@@ -857,12 +868,15 @@ class ArgusRecorder(BaseCallbackHandler):
         # recorded and never read (#86). Grading runs outside `self._lock`
         # so parallel fan-out and concurrent `.batch()` callbacks do not
         # serialize behind one step's inspection or synchronous LLM call (#91).
+        # `interrupt()` raises GraphInterrupt: a HITL pause, not a crash (T1).
+        paused = _GraphInterrupt is not None and isinstance(exc, _GraphInterrupt)
         session.on_node_end(
             node,
             input_snap,
             output_snap,
             duration_ms,
-            exc=exc if isinstance(exc, Exception) else None,
+            exc=exc if isinstance(exc, Exception) and not paused else None,
+            is_interrupt=paused,
             llm_usage=usage_from_calls(llm_calls),
             tool_calls=tools,
             goto=goto,
@@ -1063,9 +1077,18 @@ class ArgusRecorder(BaseCallbackHandler):
                     for rid, (node, _, _, _) in self._pending.items()
                     if self._root_of.get(rid) == root
                 )
+            if _GraphInterrupt is not None and isinstance(error, _GraphInterrupt):
+                error = None  # a pause escaping the root is still a pause (T1)
             self._blame_barren_subgraphs(session)
             finish(session, self._consumers, unfinished, error)
             self.run_ids.append(session.run_id)
+            with self._lock:
+                thread = self._thread_of.pop(root, None)
+                if thread is not None:
+                    if any(e.status == "interrupted" for e in session._events):
+                        self._paused[thread] = session.run_id
+                    else:
+                        self._paused.pop(thread, None)
         finally:
             # Exception-safe: a crashed grade must not leak this recorder into
             # report_tool_call's resolution after the run is over.
@@ -1097,6 +1120,7 @@ class ArgusRecorder(BaseCallbackHandler):
                 self._llm,
                 self._routes,
                 self._roots,
+                self._thread_of,
             ):
                 for rid in dead & table.keys():
                     del table[rid]
