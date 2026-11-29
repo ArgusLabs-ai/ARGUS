@@ -318,7 +318,7 @@ def call_from_llm_outputs(outputs: dict[str, Any], name: str = "") -> LLMCallInf
     The shape LangChain's tracer exports for an ``llm`` run: ``generations`` with
     each chat message serialized as ``{"lc": 1, "kwargs": {...}}``. The recorder
     rebuilds that same shape, so both paths read one parser. ``None`` when the
-    run carries neither tokens nor a finish reason.
+    run carries no tokens, no finish reason and no output text.
     """
     llm_output = outputs.get("llm_output") or {}
     batches = outputs.get("generations") or []
@@ -340,7 +340,11 @@ def call_from_llm_outputs(outputs: dict[str, Any], name: str = "") -> LLMCallInf
         or meta.get("finish_reason")
         or meta.get("stop_reason")
     )
-    if total_tokens == 0 and not finish_reason:
+    output_text = _generation_text(first, message)
+    # A reply with no usage and no finish reason is still a model call when it
+    # produced text (T6: fake / custom chat models omit both). Dropping it left
+    # the step with no llm_usage, so every model-output rule skipped the node.
+    if total_tokens == 0 and not finish_reason and not output_text:
         return None
     model_name = str(
         llm_output.get("model_name")
@@ -356,7 +360,7 @@ def call_from_llm_outputs(outputs: dict[str, Any], name: str = "") -> LLMCallInf
         total_tokens=total_tokens,
         cost_usd=calculate_cost(model_name, prompt_tokens, completion_tokens),
         finish_reason=str(finish_reason) if finish_reason else None,
-        output_text=_generation_text(first, message),
+        output_text=output_text,
     )
 
 

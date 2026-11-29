@@ -2109,3 +2109,13 @@ pins) and any tool response stay critical.
 
 Tests: `tests/test_legit_decline_fps.py` (exact C11 / C14 graphs pass; bare cop-outs critical;
 own top-level vs nested vs tool `ok: False`).
+
+## A model reply with no usage is still a model call (T6)
+
+`call_from_llm_outputs` returned `None` when a reply had zero tokens and no `finish_reason`, so
+`on_llm_end` filed nothing, the step's `llm_usage` was `None`, and every model-output rule
+(D12 ungrounded number, truncation, template, …) skipped the node. `GenericFakeChatModel` and
+custom wrappers send exactly that shape. A reply that produced output text is now recorded
+(model name falls back to the run name, then `"unknown"`); `None` is kept for "no generation".
+An empty-content tool-calling turn with no usage is still not a call, so tool-only nodes are
+unchanged. Same parser for LangSmith ingest. Tests: `tests/test_model_call_without_usage.py`.
