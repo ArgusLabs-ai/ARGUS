@@ -63,3 +63,52 @@ def test_empty_retrieval_still_fails_and_show_says_how_to_declare_it():
 def test_no_hint_when_something_else_fails_too():
     record = _record({"documents": [], "error": "search backend timed out"})
     assert "allow_empty" not in _show(record)
+
+
+def _crafted(findings, outputs, edges):
+    """A saved run whose only critical findings are the given empty_result ones."""
+    from conftest import make_event, make_run_record
+
+    from argus.models import Finding
+    from argus.storage import save_run
+
+    events = [make_event(n, output=o, step_index=i) for i, (n, o) in enumerate(outputs.items())]
+    record = make_run_record(events=events, edges=edges, status="silent_failure", run_id="h1")
+    record.findings = [
+        Finding(
+            id=f"f{i}",
+            node=n,
+            type="empty_result",
+            severity="critical",
+            reason="r",
+            source="inspector",
+            field_path=fp,
+        )
+        for i, (n, fp) in enumerate(findings)
+    ]
+    save_run(record)
+    return record
+
+
+@pytest.mark.unit
+def test_no_hint_for_a_tool_path_or_an_empty_ai_message():
+    """Bugbot on #222: `searchtool.hits` is a tool path, not a state field, and an
+    empty AI message is an empty_result that allow_empty cannot clear."""
+    record = _crafted(
+        [("search", "searchtool.hits"), ("write", "messages[0].content")],
+        {"search": {"documents": ["a"]}, "write": {"messages": [{"content": ""}]}},
+        {"search": ["write"], "write": []},
+    )
+    assert "allow_empty" not in _show(record)
+
+
+@pytest.mark.unit
+def test_each_field_gets_its_own_writers_readers():
+    record = _crafted(
+        [("search", "documents"), ("lookup", "hits")],
+        {"search": {"documents": []}, "lookup": {"hits": []}},
+        {"search": ["write"], "lookup": ["rank"], "write": [], "rank": []},
+    )
+    shown = _show(record)
+    assert '"documents": {"readers": [\'write\']' in shown
+    assert '"hits": {"readers": [\'rank\']' in shown

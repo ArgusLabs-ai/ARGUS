@@ -512,17 +512,25 @@ def _print_allow_empty_hint(record: RunRecord) -> None:
 
     An undeclared empty retrieval list stays critical on purpose (a swallowed
     tool error looks the same), so "I found nothing" fails until the team says
-    it is a valid answer (T5). This only points at the switch.
+    it is a valid answer (T5). The hint is printed only when every critical
+    finding is a top-level state field the step itself wrote as ``[]``: a tool
+    path (``search_tool.hits``) or an empty AI message is not a field
+    ``allow_empty`` can clear (Bugbot on #222). Readers are that writer's own
+    successors, per field.
     """
     critical = [f for f in record.findings if f.severity == "critical"]
-    if not critical or any(f.type != "empty_result" for f in critical):
+    if not critical:
         return
-    fields = sorted({(f.field_path or "").split(".")[0].split("[")[0] for f in critical} - {""})
-    if not fields:
-        return
-    readers = sorted({n for f in critical for n in record.graph_edge_map.get(f.node, [])})
+    last_update = {e.node_name: e.output_dict or {} for e in record.steps}
+    declare: dict[str, list[str]] = {}
+    for f in critical:
+        key = (f.field_path or "").split(".")[0].split("[")[0]
+        if f.type != "empty_result" or not key or last_update.get(f.node, {}).get(key) != []:
+            return
+        declare[key] = sorted(record.graph_edge_map.get(f.node, []))
     spec = ", ".join(
-        f'"{name}": {{"readers": {readers!r}, "allow_empty": True}}' for name in fields
+        f'"{name}": {{"readers": {readers!r}, "allow_empty": True}}'
+        for name, readers in sorted(declare.items())
     )
     console.print(
         "  [dim]hint[/dim]      [italic dim]only an empty list failed this run. If "
