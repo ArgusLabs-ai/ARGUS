@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Behaviour change:** a `ToolMessage` with `status: "error"` in a node's own update (a `ToolNode` answering a call to a tool that does not exist, or a tool error it handled) is critical, so `argus check` fails when the agent carries on with an invented answer (it used to warn and pass). A run that retries and gets a real result still passes, and a node that only forwards that message from its input is not blamed
+
 ## 0.19.0 — 2026-11-29
 
 - **Behaviour change:** a human-in-the-loop pause (`interrupt()`) under `ArgusRecorder` is graded `interrupted`, not `crashed`, and `argus check` / `pytest --argus` pass an `interrupted` run when every step before the pause passed (a failure before the pause still fails). The `Command(resume=...)` run on the same `thread_id` is saved with `parent_run_id` set to the paused run, and `argus show` prints the chain
