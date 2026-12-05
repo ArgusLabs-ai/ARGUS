@@ -528,6 +528,36 @@ def test_tool_inside_inner_chain_parents_to_the_node_step():
 
 
 @pytest.mark.unit
+def test_a_tool_message_is_recorded_as_the_tools_value():
+    """ToolNode / create_react_agent call a tool with a tool call, so `on_tool_end`
+    gets a ToolMessage with the value JSON-encoded in `content`. A direct call gets
+    the bare value. Both must record the same output, or the tool rules skip it."""
+    from langchain_core.messages import ToolMessage
+
+    recorder = ArgusRecorder()
+    recorder.attach(_build_app({}))
+    graph_run, node_run = uuid4(), uuid4()
+    recorder.on_chain_start(None, {}, run_id=graph_run)
+    recorder.on_chain_start(
+        None, {}, run_id=node_run, parent_run_id=graph_run, metadata={"langgraph_node": "n1"}
+    )
+    contents = {
+        '{"status": "declined"}': {"status": "declined"},
+        '[{"id": 1}]': [{"id": 1}],
+        "Order A-1 shipped.": "Order A-1 shipped.",
+    }
+    for content in contents:
+        tool_run = uuid4()
+        recorder.on_tool_start({"name": "t"}, "{}", run_id=tool_run, parent_run_id=node_run)
+        recorder.on_tool_end(ToolMessage(content, tool_call_id="c1", name="t"), run_id=tool_run)
+    recorder.on_chain_end({"out": 1}, run_id=node_run)
+    recorder.on_chain_end({}, run_id=graph_run)
+
+    step = next(e for e in recorder.session._events if e.node_name == "n1")
+    assert [t["output"] for t in step.tool_calls] == list(contents.values())
+
+
+@pytest.mark.unit
 def test_tool_at_graph_level_keeps_raw_parent_key():
     """No pending ancestor (tool outside any node): old keying preserved."""
     recorder = ArgusRecorder()

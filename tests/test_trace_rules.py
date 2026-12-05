@@ -772,6 +772,17 @@ def test_d17_a_pending_status_recorded_as_done():
     assert _run(honest) == []
 
 
+def test_d17_a_tool_messages_own_success_status_is_not_a_claim():
+    """A ToolNode's update is the ToolMessage; its `status: "success"` is LangChain's."""
+    out = {"id": "pay_9", "status": "requires_approval"}
+    message = {"type": "tool", "status": "success", "content": str(out), "name": "pay"}
+    assert _run([_tool("create_payment", out, {"messages": [message]})]) == []
+    overstated = {"messages": [message], "payment": {"status": "scheduled"}}
+    assert _kinds(_run([_tool("create_payment", out, overstated)])) == [
+        ("node", "status_overstated")
+    ]
+
+
 def test_404_and_an_already_exists_409_are_judgement_calls():
     from argus.review import is_heuristic
 
