@@ -121,7 +121,13 @@ def _to_json_serializable(obj: Any) -> Any:
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {k: _to_json_serializable(v) for k, v in dataclasses.asdict(obj).items()}
     if isinstance(obj, dict):
-        return {k: _to_json_serializable(v) for k, v in obj.items()}
+        # A tuple / enum / bytes key is valid Python but not a JSON key.
+        return {
+            (k if k is None or isinstance(k, (str, int, float, bool)) else str(k)): (
+                _to_json_serializable(v)
+            )
+            for k, v in obj.items()
+        }
     if isinstance(obj, (list, tuple)):
         return [_to_json_serializable(i) for i in obj]
     return str(obj)
