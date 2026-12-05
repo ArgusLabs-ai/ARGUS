@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fewer false positives: an answer of `"0"` no longer fails the run. ES-004 (all-zeros string) now needs two or more zeros
+
 ## 0.19.0 — 2026-11-29
 
 - **Behaviour change:** a human-in-the-loop pause (`interrupt()`) under `ArgusRecorder` is graded `interrupted`, not `crashed`, and `argus check` / `pytest --argus` pass an `interrupted` run when every step before the pause passed (a failure before the pause still fails). The `Command(resume=...)` run on the same `thread_id` is saved with `parent_run_id` set to the paused run, and `argus show` prints the chain
