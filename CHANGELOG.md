@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Behaviour change:** a tool called through `ToolNode` / `create_react_agent` is graded like one a node calls directly. There `on_tool_end` receives a `ToolMessage`, which the tool rules skipped; the recorder now stores its content (JSON-decoded) as the tool's output. A declined payment, an empty lookup or a vendor error body returned this way now fails `argus check` (it used to pass). D17 `status_overstated` does not read the ToolMessage's own `status: "success"` as the node calling the work done
+
 ## 0.19.0 — 2026-11-29
 
 - **Behaviour change:** a human-in-the-loop pause (`interrupt()`) under `ArgusRecorder` is graded `interrupted`, not `crashed`, and `argus check` / `pytest --argus` pass an `interrupted` run when every step before the pause passed (a failure before the pause still fails). The `Command(resume=...)` run on the same `thread_id` is saved with `parent_run_id` set to the paused run, and `argus show` prints the chain

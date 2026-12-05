@@ -69,12 +69,14 @@ _CONTEXT_PROPAGATES = sys.version_info >= (3, 11)
 try:  # pragma: no cover - exercised only when langchain-core is absent
     from langchain_core.callbacks import BaseCallbackHandler
     from langchain_core.load import dumpd
+    from langchain_core.messages import ToolMessage
     from langchain_core.runnables.base import RunnableBinding
 
     _HAS_LANGCHAIN = True
 except ImportError:  # pragma: no cover
     BaseCallbackHandler = object  # type: ignore[assignment,misc]
     dumpd = None  # type: ignore[assignment]
+    ToolMessage = None  # type: ignore[assignment,misc]
     RunnableBinding = None  # type: ignore[assignment,misc]
     _HAS_LANGCHAIN = False
 
@@ -210,6 +212,26 @@ def _node_update(outputs: Any) -> Any:
         return dict(update)
     except (TypeError, ValueError):
         return update
+
+
+def _tool_result(output: Any) -> Any:
+    """What the tool returned, as a direct call hands it to ``on_tool_end``.
+
+    A tool invoked with a tool call (what ``ToolNode`` and ``create_react_agent``
+    do) reports a ``ToolMessage`` instead, its return value JSON-encoded into
+    ``content``. The graders read only dicts, lists and JSON strings, so the
+    message was graded as nothing: a declined payment or an empty lookup failed
+    CI when a node called the tool directly and passed it through ``ToolNode``.
+    """
+    if ToolMessage is None or not isinstance(output, ToolMessage):
+        return output
+    content = output.content
+    if isinstance(content, str) and content.lstrip().startswith(("{", "[")):
+        try:
+            return json.loads(content)
+        except ValueError:
+            pass
+    return content
 
 
 def _command_goto(outputs: Any) -> list[str]:
@@ -1022,7 +1044,7 @@ class ArgusRecorder(BaseCallbackHandler):
             record = self._tool_owner.pop(run_id, None)
             if record is None:
                 return
-            record["output"] = output
+            record["output"] = _tool_result(output)
             record["error"] = error
 
     # ── LLM callbacks ───────────────────────────────────────────────────────
