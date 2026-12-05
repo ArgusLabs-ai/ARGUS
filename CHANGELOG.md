@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A node or tool that returns a dict keyed by something other than a string (`{1: "..."}`, a tuple, an enum, bytes) no longer makes the graph raise once ARGUS is attached, and no longer fails a passing test under `pytest --argus`. Such keys are recorded as text (`"1"`, `"None"`), and a tuple / enum / bytes key no longer stops the run file from saving
+
 ## 0.19.0 — 2026-11-29
 
 - **Behaviour change:** a human-in-the-loop pause (`interrupt()`) under `ArgusRecorder` is graded `interrupted`, not `crashed`, and `argus check` / `pytest --argus` pass an `interrupted` run when every step before the pause passed (a failure before the pause still fails). The `Command(resume=...)` run on the same `thread_id` is saved with `parent_run_id` set to the paused run, and `argus show` prints the chain
