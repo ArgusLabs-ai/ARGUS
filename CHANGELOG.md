@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A node or tool that returns a dict keyed by something other than a string (`{1: "..."}`, a tuple, an enum, bytes) no longer makes the graph raise once ARGUS is attached, and no longer fails a passing test under `pytest --argus`. Such keys are recorded as text (`"1"`, `"None"`), and a tuple / enum / bytes key no longer stops the run file from saving
+- Fewer false positives: an answer of `"0"` no longer fails the run. ES-004 (all-zeros string) now needs two or more zeros
 
 ## 0.19.0 — 2026-11-29
 
