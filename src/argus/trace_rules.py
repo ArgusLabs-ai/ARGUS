@@ -205,13 +205,35 @@ def _is_error_payload(o: Any, depth: int = 0) -> bool:
     return "message" in low and "documentation_url" in low
 
 
+def _without_message_status(v: Any) -> Any:
+    """`v` minus each ToolMessage's own ``status``: LangChain sets it, not the node."""
+    if isinstance(v, dict):
+        return {
+            k: _without_message_status(x)
+            for k, x in v.items()
+            if not (k == "status" and v.get("type") == "tool")
+        }
+    if isinstance(v, list):
+        return [_without_message_status(x) for x in v]
+    return v
+
+
 def _overstated(out: dict[str, Any], update: dict[str, Any]) -> str | None:
-    """The update path that calls done what the tool said is still pending (D17)."""
+    """The update path that calls done what the tool said is still pending (D17).
+
+    A ToolNode's update is the ToolMessage itself, whose ``status: "success"``
+    only says the call returned — it is not the node recording the work as done.
+    """
     status = str({str(k).lower(): v for k, v in out.items()}.get("status", "")).lower()
     if status not in _PENDING:
         return None
     return next(
-        (path for path, v in _leaves(update) if isinstance(v, str) and v.lower() in _DONE), None
+        (
+            path
+            for path, v in _leaves(_without_message_status(update))
+            if isinstance(v, str) and v.lower() in _DONE
+        ),
+        None,
     )
 
 
