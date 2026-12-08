@@ -132,6 +132,33 @@ def test_the_default_is_unchanged_for_direct_callers():
     assert _sev(found, "decision.status") == "critical"
 
 
+_FAILED_CALL = {
+    "type": "tool",
+    "status": "error",
+    "tool_call_id": "c1",
+    "content": "Error: lookup_order is not a valid tool, try one of [get_order].",
+}
+
+
+@pytest.mark.unit
+def test_a_tool_message_status_error_in_a_toolnode_update_is_critical():
+    """A ToolNode's update is the ToolMessage, not the node's verdict. Its
+    `status: "error"` (a tool that does not exist, a handled tool error) means no
+    tool ran, and no tool callback fires to grade it anywhere else."""
+    own = inspect_tool_outputs({"messages": [_FAILED_CALL]}, own_output=True).tool_failures
+    assert _sev(own, "messages[0].status") == "critical", [(t.field_name, t.severity) for t in own]
+
+
+@pytest.mark.unit
+def test_a_forwarded_tool_message_error_is_not_blamed_on_the_forwarder():
+    """A node that returns the whole history did not make that call."""
+    update = {"messages": [_FAILED_CALL, {"type": "ai", "content": "Anything else?"}]}
+    own = inspect_tool_outputs(
+        update, own_output=True, input_state={"messages": [_FAILED_CALL]}
+    ).tool_failures
+    assert _sev(own, "messages[0].status") == "warning", [(t.field_name, t.severity) for t in own]
+
+
 # ── pipeline: E1 and E9 end to end ───────────────────────────────────────────
 
 

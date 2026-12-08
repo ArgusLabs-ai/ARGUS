@@ -186,6 +186,39 @@ def test_a_react_agent_with_empty_final_reply_fails_the_gate():
     assert empty_final, record.findings
 
 
+def _calls_then(*turns: AIMessage):
+    """A react agent over `_lookup_order` whose model asks for the tools named in `turns`."""
+    return create_react_agent(_ToolCallingFake(responses=list(turns)), [_lookup_order])
+
+
+def _call(name: str, call_id: str) -> AIMessage:
+    return AIMessage(
+        content="", tool_calls=[{"name": name, "args": {"order_id": "A-1"}, "id": call_id}]
+    )
+
+
+def test_a_call_to_a_tool_that_does_not_exist_fails_the_gate():
+    """No tool runs, ToolNode answers `status="error"`, the model invents a reply.
+
+    No tool callback fires for a missing tool, so the ToolMessage in the tools
+    node's update is the only trace, and it is not that node's own verdict.
+    """
+    app = _calls_then(_call("get_order", "c1"), AIMessage(content="Order A-1 shipped Monday."))
+    verdict, record, _ = _run(app, _ASK)
+    assert not verdict.passed, verdict
+    assert verdict.failing_nodes == ("tools",), verdict
+    assert any(
+        f.severity == "critical" and f.field_path == "messages[0].status" for f in record.findings
+    ), record.findings
+
+
+def test_a_react_agent_that_retries_with_the_right_tool_is_clean():
+    app = _calls_then(
+        _call("get_order", "c1"),
+        _call(_lookup_order.name, "c2"),
+        AIMessage(content="Order A-1 was delivered by DHL."),
+    )
+    verdict, _, _ = _run(app, _ASK)
 @tool
 def _declined_refund(order_id: str) -> dict:
     """Refund an order."""

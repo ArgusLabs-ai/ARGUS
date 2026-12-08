@@ -841,6 +841,33 @@ def inspect_tool_outputs(
     # success/failure booleans, empty retrieval, nested dict/list payloads)
     _scan_payload_for_tool_failures(output_dict, "", 0, _add, own_output, allow_empty)
 
+    # Rule 2e — a ToolMessage with `status: "error"` in a node's own update (a
+    # ToolNode's) is the framework saying the call failed: a tool that does not
+    # exist, a handled tool error. No tool callback fires for a missing tool, so
+    # this is the only trace of it, and it is not the node's own verdict the way
+    # `status: "denied"` is. Only a message this node wrote: one already in its
+    # input was forwarded, and the step that wrote it is the one to blame.
+    if own_output:
+        for key, value in output_dict.items():
+            inherited = (input_state or {}).get(key)
+            for i, msg in enumerate(value if isinstance(value, list) else []):
+                if (
+                    isinstance(msg, dict)
+                    and msg.get("type") == "tool"
+                    and msg.get("status") == "error"
+                    and not (isinstance(inherited, list) and msg in inherited)
+                ):
+                    text = str(msg.get("content"))
+                    _add(
+                        ToolFailure(
+                            failure_type="error_response",
+                            field_name=f"{key}[{i}].status",
+                            severity="critical",
+                            evidence=f"tool call failed: {text[:120]!r}",
+                            failure_class=classify_failure_class("error_response", text=text),
+                        )
+                    )
+
     # Rule 17 — Double-Encoded JSON Detection
     _scan_double_encoded(output_dict, "", 0, _add)
 

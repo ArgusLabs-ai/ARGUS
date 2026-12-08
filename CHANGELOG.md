@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Behaviour change:** a `ToolMessage` with `status: "error"` in a node's own update (a `ToolNode` answering a call to a tool that does not exist, or a tool error it handled) is critical, so `argus check` fails when the agent carries on with an invented answer (it used to warn and pass). A run that retries and gets a real result still passes, and a node that only forwards that message from its input is not blamed
 - **Behaviour change:** a tool called through `ToolNode` / `create_react_agent` is graded like one a node calls directly. There `on_tool_end` receives a `ToolMessage`, which the tool rules skipped; the recorder now stores its content (JSON-decoded) as the tool's output. A declined payment, an empty lookup or a vendor error body returned this way now fails `argus check` (it used to pass). D17 `status_overstated` does not read the ToolMessage's own `status: "success"` as the node calling the work done
 - A node or tool that returns a dict keyed by something other than a string (`{1: "..."}`, a tuple, an enum, bytes) no longer makes the graph raise once ARGUS is attached, and no longer fails a passing test under `pytest --argus`. Such keys are recorded as text (`"1"`, `"None"`), and a tuple / enum / bytes key no longer stops the run file from saving
 - Fewer false positives: an answer of `"0"` no longer fails the run. ES-004 (all-zeros string) now needs two or more zeros
