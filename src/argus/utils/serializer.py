@@ -6,6 +6,11 @@ from typing import Any
 _MAX_FIELD_SIZE = 50_000  # bytes — fields larger than this are truncated
 
 
+def text_key(key: Any) -> str:
+    """`key` as text. A ``str`` subclass (a str enum) already is: ``str()`` would rename it."""
+    return key if isinstance(key, str) else str(key)
+
+
 def safe_serialize(obj: Any, max_field_size: int = _MAX_FIELD_SIZE) -> dict[str, Any]:
     """Safely serialize an arbitrary state object to a JSON-compatible dict.
 
@@ -14,7 +19,7 @@ def safe_serialize(obj: Any, max_field_size: int = _MAX_FIELD_SIZE) -> dict[str,
     raw = _to_dict(obj)
     if not isinstance(raw, dict):
         return {"__argus_value__": _safe_field(raw, max_field_size)}
-    return {k: _safe_field(v, max_field_size) for k, v in raw.items()}
+    return {text_key(k): _safe_field(v, max_field_size) for k, v in raw.items()}
 
 
 def _to_dict(obj: Any) -> Any:
@@ -69,11 +74,11 @@ def _safe_field(value: Any, max_size: int) -> Any:
             result.append(serialized)
         return result
     if isinstance(value, dict):
-        return {k: _safe_field(v, max_size) for k, v in value.items()}
+        return {text_key(k): _safe_field(v, max_size) for k, v in value.items()}
     # try converting first
     converted = _to_dict(value)
     if isinstance(converted, dict):
-        return {k: _safe_field(v, max_size) for k, v in converted.items()}
+        return {text_key(k): _safe_field(v, max_size) for k, v in converted.items()}
     if isinstance(converted, (list, tuple)):
         return _safe_field(converted, max_size)
     if isinstance(converted, (bool, int, float, str)):

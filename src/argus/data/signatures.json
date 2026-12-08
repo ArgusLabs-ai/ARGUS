@@ -1144,10 +1144,10 @@
     {
       "id": "ES-004",
       "category": "empty_semantic_state",
-      "pattern": "^0+$",
+      "pattern": "^00+$",
       "match_strategy": "regex",
       "severity": "warning",
-      "description": "All-zeros string — likely a default or unfilled numeric value",
+      "description": "All-zeros string of two or more digits — likely a default or unfilled numeric value",
       "source": "builtin",
       "metadata": {
         "confidence": null,

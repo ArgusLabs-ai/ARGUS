@@ -219,6 +219,96 @@ def test_a_react_agent_that_retries_with_the_right_tool_is_clean():
         AIMessage(content="Order A-1 was delivered by DHL."),
     )
     verdict, _, _ = _run(app, _ASK)
+@tool
+def _declined_refund(order_id: str) -> dict:
+    """Refund an order."""
+    return {"status": "declined", "reason": "insufficient funds"}
+
+
+@tool
+def _no_orders(order_id: str) -> dict:
+    """Look up an order by id in a store that has none."""
+    return {"orders": []}
+
+
+@pytest.mark.parametrize("tool_fn", [_declined_refund, _no_orders], ids=["declined", "empty"])
+def test_a_failed_tool_result_in_a_react_agent_fails_the_gate(tool_fn):
+    """ToolNode hands ``on_tool_end`` a ``ToolMessage``, not the tool's value.
+
+    The tool rules read dicts, so the message was graded as nothing: the same
+    return failed CI when a node called the tool directly and passed it here.
+    """
+    verdict, record, _ = _run(_agent(tool_fn, "All done, your request went through."), _ASK)
+    assert not verdict.passed, verdict
+    assert "tools" in verdict.failing_nodes, verdict
+    assert any(
+        f.severity == "critical" and f.field_path.startswith(tool_fn.name) for f in record.findings
+    ), record.findings
+
+
+@tool
+def _plain_text_lookup(order_id: str) -> str:
+    """Look up an order by id."""
+    return "Order A-1 was delivered by DHL on Monday."
+
+
+@tool
+def _charge(order_id: str) -> dict:
+    """Charge the card for an order."""
+    return {"status": "success", "charge_id": "ch_1"}
+
+
+@tool
+def _refund_needing_approval(order_id: str) -> dict:
+    """Ask for a refund."""
+    return {"status": "requires_approval", "ticket": "T-9"}
+
+
+@pytest.mark.parametrize(
+    "tool_fn, final",
+    [
+        (_plain_text_lookup, "Order A-1 was delivered by DHL on Monday."),
+        (_charge, "Your card was charged; the reference is ch_1."),
+        # The ToolMessage itself says status "success"; that is not the agent
+        # recording a pending refund as done (D17).
+        (_refund_needing_approval, "Your refund needs approval; ticket T-9 is open."),
+    ],
+    ids=["plain_text", "status_success", "pending_reported_honestly"],
+)
+def test_a_healthy_tool_result_in_a_react_agent_stays_clean(tool_fn, final):
+    verdict, _, _ = _run(_agent(tool_fn, final), _ASK)
+    assert verdict.passed, verdict
+
+
+@tool
+def _lookup_by_exact_id(order_id: str) -> dict:
+    """Look up an order by its exact id."""
+    if order_id != "A1":
+        return {"orders": []}
+    return {"orders": [{"id": "A1", "status": "shipped"}]}
+
+
+def test_a_react_agent_that_retries_a_lookup_and_recovers_is_clean():
+    name = _lookup_by_exact_id.name
+    model = _ToolCallingFake(
+        responses=[
+            AIMessage(
+                content="", tool_calls=[{"name": name, "args": {"order_id": "A-1"}, "id": "c1"}]
+            ),
+            AIMessage(
+                content="", tool_calls=[{"name": name, "args": {"order_id": "A1"}, "id": "c2"}]
+            ),
+            AIMessage(content="Order A1 has shipped."),
+        ]
+    )
+    verdict, _, _ = _run(create_react_agent(model, [_lookup_by_exact_id]), _ASK)
+    assert verdict.passed, verdict
+
+
+def test_an_empty_tool_result_declared_allow_empty_stays_clean():
+    """The ToolNode writes ``messages``, so that is where ``allow_empty`` goes."""
+    consumers = {"messages": {"readers": ["agent"], "allow_empty": True}}
+    verdict, _, _ = _run(_agent(_no_orders, "There is no order with that id."), _ASK, consumers)
     assert verdict.passed, verdict
 
 

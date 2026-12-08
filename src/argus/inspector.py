@@ -9,6 +9,7 @@ from typing import Any
 from argus.failure_class import classify_failure_class, is_rate_limit_text
 from argus.heuristic_engine import scan_execution_output as _scan_execution_output
 from argus.models import FieldMismatch, InspectionResult, SemanticSignal, ToolFailure
+from argus.utils.serializer import text_key
 from argus.utils.type_introspection import extract_fields, get_node_state_type
 
 _EMPTY_VALUES = (None, "", [], {})
@@ -158,7 +159,7 @@ _WORD_SPLIT_RE = re.compile(r"[^a-zA-Z0-9]+|(?<=[a-z0-9])(?=[A-Z])")
 
 def _is_result_name(key: str) -> bool:
     """Does `key` name a field that holds a tool's results?"""
-    words = [w for w in _WORD_SPLIT_RE.split(key) if w]
+    words = [w for w in _WORD_SPLIT_RE.split(text_key(key)) if w]
     return bool(words) and words[-1].lower() in _RESULT_NOUNS
 
 
@@ -418,7 +419,7 @@ def _add_http_status_failure(
 
 def _is_findings_list(key: str, value: Any) -> bool:
     """`errors: ["syntax error at or near SELEC"]` — findings, not a failure."""
-    return key.lower() in _FINDINGS_KEYS and isinstance(value, (list, tuple))
+    return text_key(key).lower() in _FINDINGS_KEYS and isinstance(value, (list, tuple))
 
 
 def _is_report_object(parent: Any) -> bool:
@@ -467,7 +468,7 @@ def _apply_tool_shape_rules(
     field (#129). Error keys, HTTP 4xx/5xx, and raised tools stay critical.
     """
     nested = depth > 0
-    key_l = key.lower()
+    key_l = text_key(key).lower()
     # A status word on a node's own update is its answer, not a failed call.
     status_sev = "warning" if own_output else "critical"
     # A verdict about something else — only when findings are actually present.
@@ -1276,6 +1277,8 @@ def inspect_tool_calls(
             payload = {"results": payload}
         if not isinstance(payload, dict):
             continue
+        # A tool may key its dict by page number or tuple; the rules read keys as text.
+        payload = {text_key(k): v for k, v in payload.items()}
         for tf in inspect_tool_outputs(
             payload, strict=strict, allow_empty=allow_empty
         ).tool_failures:

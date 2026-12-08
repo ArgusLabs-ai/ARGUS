@@ -413,6 +413,22 @@ def test_d9_bundled_placeholder_is_still_promoted():
     assert _blamed(record) == {"solve"}
 
 
+@pytest.mark.parametrize(("answer", "passes"), [("0", True), ("3", True), ("000", False)])
+def test_d9_a_lone_zero_is_a_number_not_an_unfilled_answer(answer, passes):
+    """ES-004 (all zeros) matched "0", so "how many?" → "0" failed the run while "3" passed."""
+
+    class Q(TypedDict, total=False):
+        question: str
+        answer: str
+
+    app = _linear(
+        Q,
+        [("ask", lambda s: {"question": s["question"]}), ("solve", lambda s: {"answer": answer})],
+    )
+    verdict, record = _run(app, {"question": "How many open incidents?"})
+    assert verdict.passed is passes, record.findings
+
+
 # ── D10: the headline names a failing node ───────────────────────────────────
 
 
