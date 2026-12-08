@@ -151,7 +151,7 @@ All LLM chat completion calls route through `llm_proxy.create_chat_completion`. 
 
 ### Storage
 
-Runs are stored in `.argus/runs/<run-id>.json` relative to the working directory. Cloud sync to Supabase (non-blocking background thread) if the user is logged in via `argus login`.
+Runs are stored in `.argus/runs/<run-id>.json` relative to the working directory. A dict key that is not a string (`{1: ...}`, a tuple, an enum) is recorded and graded as text (`"1"`): `safe_serialize` does it for node state, `inspect_tool_calls` and the rule helpers for tool results, `storage._to_json_serializable` for the file. Cloud sync to Supabase (non-blocking background thread) if the user is logged in via `argus login`.
 
 An attached `ArgusWatcher` reuses one `ArgusSession` across calls (its node wrappers close over it). Each outermost `invoke()` / `stream()` / `batch()` on an already-completed session calls `ArgusSession.begin_new_run()` to persist its own `RunRecord` (and re-arm the HTTP recorder) — so every invoke gets a run, not just the first. Nested calls (batch items, stream internals) defer finalize and stay part of the outer run.
 
