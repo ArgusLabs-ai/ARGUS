@@ -4,8 +4,8 @@
   "downloads": 2755,
   "note": "Downloads before pypistats' 180-day window, from the 2026-11-01 total (12713). Releases before 2026-05-05 are not counted."
  },
- "total": 13820,
- "updated": "2026-12-08",
+ "total": 13829,
+ "updated": "2026-12-09",
  "daily": {
   "2026-05-31": 111,
   "2026-06-01": 143,
@@ -197,6 +197,7 @@
   "2026-12-05": 17,
   "2026-12-06": 7,
   "2026-12-07": 6,
-  "2026-12-08": 7
+  "2026-12-08": 7,
+  "2026-12-09": 9
  }
 }
