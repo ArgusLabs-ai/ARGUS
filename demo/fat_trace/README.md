@@ -1,7 +1,7 @@
 # Fat-trace demo — spike 1
 
 The pivot's first milestone: a silent failure fails the build with **no engine wrap**.
-No `patch_graph`, no patched `compile`, no rebound `invoke`. No API key, no network.
+Nothing in LangGraph is patched. No API key, no network.
 
 ```bash
 python demo/fat_trace/demo_graph.py

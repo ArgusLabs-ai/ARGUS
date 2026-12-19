@@ -45,8 +45,8 @@ app = ArgusRecorder().attach(graph)
 ```
 
 `attach()` returns the app you invoke. Nothing about your graph is patched or
-rewritten — ARGUS rides LangGraph's own callback stream. See
-[Which entry point?](#which-entry-point) if you are on the older `ArgusWatcher`.
+rewritten — ARGUS rides LangGraph's own callback stream.
+Coming from `ArgusWatcher`? See [Moving off `ArgusWatcher`](#moving-off-argus-watcher).
 
 <img src="https://github.com/ArgusLabs-ai/ARGUS/blob/master/assets/Argus%20Guidelines%20and%20Contribution.png?raw=true" width="700"/>
 
@@ -183,18 +183,22 @@ the node that caused it instead of whoever crashes three steps later.
 serves many runs — each `invoke`, and each `.batch()` item, gets its own run
 file and its own verdict.
 
-<a id="which-entry-point"></a>
-### Which entry point?
+<a id="moving-off-argus-watcher"></a>
+### Moving off `ArgusWatcher`
 
-| | `ArgusRecorder` **(use this)** | `ArgusWatcher` (legacy) |
-|---|---|---|
-| How it captures | Listens to LangGraph callbacks | Patches `compile()` and rebinds `invoke` / `stream` / `batch` |
-| Touches your graph | No | Yes |
-| Contract for "who needs this field" | Declared — `consumers=` | Read from successor type hints |
-| Status | The path under active development | Still supported, not being extended |
+`ArgusWatcher`, which patched your graph, has been removed. Compile the graph and attach the recorder:
 
-`ArgusWatcher` keeps working and its docs below still apply to it. New code
-should use `ArgusRecorder`.
+```python
+# before: app = ArgusWatcher(validators=v).attach(graph)
+app = ArgusRecorder(validators=v).attach(graph.compile())
+```
+
+- `watcher.run_id` is `recorder.run_ids[-1]`. There is no `finalize()`: a run is saved when the call returns.
+- `watcher.resume(...)` is `app.invoke(Command(resume=...), config)`.
+- A field a later node needs is declared with `consumers=`, not read from type hints.
+- `record_http` is gone: a rerun makes its external calls live.
+- `investigate`, `redact_patterns`, `redact_functions`, `persist_state`, `sample_rate`, `dry_run` and the
+  latency thresholds are options of `ArgusSession` only. `ArgusRecorder` has `redact_keys=`.
 
 ### Declaring who reads what
 
@@ -356,29 +360,9 @@ app.invoke(Command(resume="yes"), cfg)            # same thread_id
   as long as every step before the pause passed.
 - The resumed run is its own run file with `parent_run_id` set to the paused run (same
   process); `argus show <resumed-id>` prints the whole chain.
-- `ArgusRecorder` has no `resume()` helper: resume with `invoke(Command(resume=...), config)`.
-- On the legacy watcher, pass the config: `watcher.resume(run_id, app, Command(resume="yes"),
-  config=cfg)`. Without `thread_id` LangGraph cannot find the thread.
+- There is no `resume()` helper: resume with `invoke(Command(resume=...), config)`. Without
+  `thread_id` LangGraph cannot find the thread.
 
-### `ArgusWatcher` (legacy path)
-
-```python
-from argus import ArgusWatcher
-
-watcher = ArgusWatcher()
-app = watcher.attach(graph)         # StateGraph or already-compiled app
-result = app.invoke(initial_state)
-```
-
-> **`finalize()` is optional.** `attach()` wraps `invoke()` / `ainvoke()` / `batch()` / `abatch()` / `stream()` so the run is written to `.argus/runs/` when the outermost call returns — including cyclic graphs. Calling `watcher.finalize()` afterwards is a no-op.
-
-Constructor form still works if you compile yourself:
-
-```python
-watcher = ArgusWatcher(graph)       # uncompiled StateGraph
-app = graph.compile()
-result = app.invoke(initial_state)
-```
 ---
 
 ## What It Catches
@@ -455,7 +439,7 @@ Fix a bug, re-run from the failing node. Skip upstream nodes entirely:
 
 ```bash
 argus replay <run-id> node_7 --only --app mypkg.graph:build   # re-run that node against your graph
-argus replay <run-id> node_7                                  # re-run from node_7 onward
+argus replay <run-id> node_7 --app mypkg.graph:build          # re-run from node_7 onward
 argus diff <rerun-id>                                         # compare vs original
 ```
 
@@ -464,11 +448,12 @@ node_7 really saw, rebuilt from the steps that already passed — they are never
 function comes from the compiled graph you pass with `--app` (a zero-arg callable returning it),
 so the fix you just made is what runs. ARGUS never goes looking for your source to import it.
 
-Runs recorded the older way (`ArgusWatcher`) stored references to their own node functions and
-still replay without `--app`; those are labelled `(legacy refs)` in the header, and external API
-calls made during them were recorded to cassettes, so their replays are free and deterministic.
-On the trace path there are no cassettes — external calls execute live, and the command says so
-before it runs.
+Without `--only` the rest of the graph runs too, starting at node_7 with the state it had. Nodes that
+ran in parallel with node_7 start again with it, and a node inside a subgraph reruns the whole subgraph.
+External calls execute live, and the command says so before it runs.
+
+A run file saved by an old version may name its own node functions. It still replays without `--app`,
+labelled `(legacy refs)` in the header.
 
 To grade a saved run with no graph at all, that's `argus check <id>`, not replay.
 
@@ -727,10 +712,10 @@ app = ArgusRecorder(
 ).attach(graph)
 ```
 
-`ArgusConfig` (timeouts, sampling, persistence) applies to the legacy `ArgusWatcher`:
+`ArgusConfig` (timeouts, sampling, persistence) applies to `ArgusSession`, for pipelines that are not LangGraph:
 
 ```python
-from argus import ArgusWatcher, ArgusConfig
+from argus import ArgusConfig, ArgusSession
 
 config = ArgusConfig(
     semantic_judge=True,           # review soft rule flags (default: on when a key is set)
@@ -741,7 +726,7 @@ config = ArgusConfig(
     sample_rate=0.5,               # persist 50% of clean runs (save disk)
     persist_failures=True,         # always persist failed runs
 )
-watcher = ArgusWatcher(graph, config=config)
+session = ArgusSession(config=config)
 ```
 
 ---
@@ -893,7 +878,7 @@ state to export.
 ## Requirements
 
 - Python 3.9+ (3.11+ to capture tool calls inside `async` nodes without forwarding `config`)
-- LangGraph 0.2+ (only for `ArgusWatcher`)
+- LangGraph 0.6+
 - A provider key (OpenAI, Anthropic, or Google) for semantic features — set via `argus key set [--provider ...]` (optional; all heuristic detection works without it)
 
 For AI setup prompts and integration guides, visit **[arguslabs.in](https://arguslabs.in)**.

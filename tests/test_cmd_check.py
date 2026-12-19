@@ -285,7 +285,7 @@ def test_check_help_mentions_ci_gate():
 _CLEAN_TEST = """
 from typing import TypedDict
 from langgraph.graph import END, StateGraph
-from argus import ArgusWatcher
+from argus import ArgusRecorder
 
 class S(TypedDict):
     n: int
@@ -295,14 +295,14 @@ def test_clean_invoke():
     g.add_node("inc", lambda s: {"n": s["n"] + 1})
     g.set_entry_point("inc")
     g.add_edge("inc", END)
-    app = ArgusWatcher(semantic_judge=False, investigate=False, record_http=False).attach(g)
+    app = ArgusRecorder(semantic_judge=False).attach(g.compile())
     assert app.invoke({"n": 0})["n"] == 1
 """
 
 _SILENT_TEST = """
 from typing import TypedDict
 from langgraph.graph import END, StateGraph
-from argus import ArgusWatcher
+from argus import ArgusRecorder
 
 class S(TypedDict, total=False):
     n: int
@@ -323,7 +323,7 @@ def test_silent_invoke():
     g.set_entry_point("api_call")
     g.add_edge("api_call", "process")
     g.add_edge("process", END)
-    app = ArgusWatcher(semantic_judge=False, investigate=False, record_http=False).attach(g)
+    app = ArgusRecorder(semantic_judge=False).attach(g.compile())
     app.invoke({"n": 0})
 """
 

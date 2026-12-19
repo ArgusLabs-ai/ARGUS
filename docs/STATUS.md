@@ -15,7 +15,7 @@ together.
 | `crashed` | Node raised an exception. | `session.py` exception path | **yes** — run becomes `crashed` |
 | `semantic_fail` | A **critical anomaly** fired on a step that was otherwise `pass` — `unreadable_update` (#111) and the behavioural `BA-*` criticals. The LLM judge does **not** assign this on its own: it only reviews soft rule flags and cannot originate a fail. File grading (`argus ingest`) never calls the judge, so ingest still reaches `semantic_fail` via those critical anomalies. Validator failures and hard rule fails cannot be overridden, so a `fail` never downgrades to `semantic_fail`. | `session.py` `on_node_end` (anomalies) | **yes** — run becomes `silent_failure` |
 | `degraded_input` | Node produced syntactically valid output, but an upstream node it depends on dropped or degraded a field it consumed (`inspection.degraded_upstream_node`). The blame belongs upstream; this status marks the downstream victim. | `session.py` `_check_degraded_input` | **yes** — run becomes `silent_failure` |
-| `interrupted` | The node paused for a human: LangGraph `interrupt()` raised `GraphInterrupt`. Set on both the watcher path and `ArgusRecorder` (T1). | `session.py` interrupt path, `recorder.py` `_close_step` | **no** — run becomes `interrupted`, which passes `argus check` when every step before the pause passed |
+| `interrupted` | The node paused for a human: LangGraph `interrupt()` raised `GraphInterrupt`. Set by `ArgusRecorder` (T1) and `ArgusSession`. | `session.py` interrupt path, `recorder.py` `_close_step` | **no** — run becomes `interrupted`, which passes `argus check` when every step before the pause passed |
 | `retried` | An earlier iteration of a node inside a loop, where the **final** iteration of that node passed. Not a failure: the pipeline self-corrected. Parallel `Send` workers of one superstep are one iteration, not several. | `session.py` `_apply_loop_retries` at finalize | no — excluded from roll-up |
 | `skipped` | A node on a conditional branch that was not taken. | `session.py` `_record_skipped` | no — excluded from roll-up |
 
@@ -52,7 +52,7 @@ Rules that follow from the table:
 | Status | Meaning |
 |---|---|
 | `clean` | No active node is `crashed`, `interrupted`, `fail`, `semantic_fail`, or `degraded_input`, and no active node has a silent failure or tool failure in its inspection. With `interrupted` (below), the only values that can pass `argus check` and `pytest --argus`. |
-| `crashed` | At least one active node is `crashed`, or the graph raised before any node ran (zero steps and a root error — e.g. `ArgusWatcher.resume()` on a checkpointer graph without `config`). |
+| `crashed` | At least one active node is `crashed`, or the graph raised before any node ran (zero steps and a root error). |
 | `interrupted` | No crash, but at least one active node is `interrupted` (a human-in-the-loop pause). Passes `argus check` only when every other active step is `pass`: `interrupted` outranks `silent_failure` in this roll-up, so the gate checks the steps itself. Under `ArgusRecorder`, the `Command(resume=...)` run on the same `thread_id` is saved with `parent_run_id` set to this run. |
 | `silent_failure` | No crash or interrupt, but at least one active node is `fail`, `semantic_fail`, or `degraded_input`, **or** has `inspection.is_silent_failure` / `inspection.has_tool_failure`. |
 
@@ -192,9 +192,9 @@ invents a third:
 
 | Run kind | `argus replay <id> <node>` | Where the code comes from |
 |---|---|---|
-| Trace (`ArgusRecorder`, the pivot path) | needs `--only --app module:factory` | the caller's compiled graph |
+| Trace (`ArgusRecorder`, the pivot path) | needs `--app module:factory`; `--only` reruns the node alone, without it the rest of the graph runs too | the caller's compiled graph |
 | Trace, no `--app` given | **exit 1**, pointing at both routes | — nothing is imported |
-| Legacy wrap (`ArgusWatcher`) | works as before, header says `(legacy refs)` | `node_fn_refs` the run recorded about itself |
+| Old run file with `node_fn_refs` | works without `--app`, header says `(legacy refs)` | the references in the run file |
 
 A replayed run is a normal `RunRecord` with `parent_run_id` set, graded by the same
 pipeline as any other — replay is not a status and produces no status of its own.

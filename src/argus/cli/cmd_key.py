@@ -52,8 +52,8 @@ def key_set(value: str | None = None, provider: str = "openai") -> bool:
         f"  [green]Saved[/green] {provider} key {_mask(value)} to ~/.argus/config.json"
     )
     _console.print(
-        "  [green]Judge enabled.[/green] Pass [bold]semantic_judge=True[/bold] on "
-        "ArgusWatcher to use the LLM judge (default is heuristics-only)."
+        "  [green]Judge enabled.[/green] ArgusRecorder uses the LLM judge whenever a key is "
+        "set; pass [bold]semantic_judge=False[/bold] to keep it off."
     )
     _console.print(
         f"  [dim]BYOK enabled — AI-powered detection now uses your {provider} key.\n"

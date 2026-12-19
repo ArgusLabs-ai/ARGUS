@@ -66,20 +66,6 @@ def _run(app, payload, consumers=None, *, is_async=False, expect_raise=None):
     return evaluate_run(record), record, {r.node: r for r in rows}
 
 
-def _no_patching(monkeypatch):
-    """The pivot path must never touch the graph engine."""
-
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the pivot path wraps nothing")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
-@pytest.fixture(autouse=True)
-def _unwrapped(monkeypatch):
-    _no_patching(monkeypatch)
-
-
 def _finding_nodes(record, type_):
     return {f.node for f in record.findings if f.type == type_}
 

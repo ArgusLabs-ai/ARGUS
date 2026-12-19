@@ -1,7 +1,7 @@
 """ArgusSession — framework-agnostic monitoring session.
 
 Works with any Python pipeline: LangGraph, Prefect, Temporal, raw functions, etc.
-ArgusWatcher is a thin LangGraph adapter that builds an ArgusSession internally.
+ArgusRecorder is the LangGraph adapter; it builds an ArgusSession per run.
 
 Usage without LangGraph:
     from argus import ArgusSession
@@ -105,7 +105,6 @@ except ImportError:
     _GraphRecursionError = None  # type: ignore[assignment,misc]
 
 # Sentinel for _pop_frozen_output — distinct from any real output value
-_MISSING = object()
 
 # An earlier step in one of these states means the run already has an origin,
 # so a judge-only verdict on a later step is a consequence (see
@@ -375,7 +374,7 @@ class ArgusSession:
     """Framework-agnostic monitoring session.
 
     Captures state, validates transitions, and saves a RunRecord on finalize().
-    Can be used standalone (via wrap()) or driven by ArgusWatcher (via LangGraph).
+    Can be used standalone (via wrap()) or driven by ArgusRecorder (via LangGraph).
     """
 
     def __init__(
@@ -491,9 +490,9 @@ class ArgusSession:
         self._started_at = datetime.now(timezone.utc).isoformat()
         self._completed = False
         # The exception the whole graph run raised outside any node (a
-        # recursion limit, a bad router), set by grading.finish and by
-        # ArgusWatcher; None otherwise. A GeneratorExit / CancelledError here
-        # means the caller abandoned the run rather than the graph failing.
+        # recursion limit, a bad router), set by grading.finish; None otherwise.
+        # A GeneratorExit / CancelledError here means the caller abandoned the
+        # run rather than the graph failing.
         self._root_error: BaseException | str | None = None
         # True while nested inside batch/abatch (or stream→invoke): last-node
         # auto-finalize must wait so items 2..N are not dropped after _completed.
@@ -522,24 +521,21 @@ class ArgusSession:
         self._terminal_nodes: set[str] = set()
         self._completed_terminals: set[str] = set()
 
-        # set by ReplayEngine or ArgusWatcher for linked runs
+        # set by ReplayEngine or ArgusRecorder for linked runs
         self.parent_run_id: str | None = parent_run_id
         self.replay_from_step: str | None = None
         # patch applied to the replayed input state, recorded for provenance
         self.state_patch: dict[str, Any] | None = None
 
-        # frozen outputs for replay — maps node_name → list of saved output dicts (FIFO)
-        self.frozen_outputs: dict[str, list[Any]] | None = None
-
         # which pipeline this is (grading.new_session sets it on the recorder path)
         self.agent: str | None = None
 
-        # auto-captured for zero-config replay (set by ArgusWatcher)
+        # where the run's code lives; nothing captures it any more, replay carries it over
         self.app_factory_ref: str | None = None
         self.node_fn_refs: dict[str, str] | None = None
         self.node_fn_paths: dict[str, str] | None = None
 
-        # Reducer functions extracted from StateGraph schema (set by ArgusWatcher).
+        # Reducer functions extracted from StateGraph schema (set by ArgusRecorder).
         # Maps field_name → reducer callable (e.g. operator.add).
         self.reducer_fields: dict[str, Any] = {}
 
@@ -579,12 +575,12 @@ class ArgusSession:
         by mistake only loses that claim. So every doubt answers False:
 
         - no topology: nothing says the run got anywhere;
-        - any conditional edge (``set_conditional_sources``, which the watcher
-          and the recorder fill from the graph, a router with no path map
-          included): the edge map cannot say which branch a router took, which
-          it left unrun, or how many a ``Send`` fan-out dispatched, and a router
-          whose targets could not be read is stored with no successors, like a
-          real leaf. No rule over that map tells a finished conditional run from
+        - any conditional edge (``set_conditional_sources``, which the recorder
+          fills from the graph, a router with no path map included): the edge
+          map cannot say which branch a router took, which it left unrun, or how
+          many a ``Send`` fan-out dispatched, and a router whose targets could
+          not be read is stored with no successors, like a real leaf.
+          No rule over that map tells a finished conditional run from
           one cut short, so none is guessed. (Last-node auto-finalize, which
           shrinks its expected terminals to the ones that ran, is separate and
           unchanged; this only decides what a run nobody ended is called at exit.)
@@ -599,8 +595,8 @@ class ArgusSession:
         What this cannot see: a router that was never declared conditional and
         has no entry in a hand-written map (``{"start": ["R"], "R": []}``) looks
         exactly like a leaf, so a run that stopped there reads as complete.
-        Declare it with ``set_conditional_sources`` (the watcher and the recorder
-        do) and the run reads as unknown. With ``set_node_names`` registered
+        Declare it with ``set_conditional_sources`` (the recorder does)
+        and the run reads as unknown. With ``set_node_names`` registered
         (``instrument`` does) only the terminals are checked, so a skipped
         intermediate node is not seen there either.
         """
@@ -753,14 +749,6 @@ class ArgusSession:
 
         return decorator
 
-    def _pop_frozen_output(self, node_name: str) -> Any:
-        """Pop the next frozen output for node_name, if available. Thread-safe."""
-        with self._lock:
-            frozen = self.frozen_outputs
-            if frozen and node_name in frozen and frozen[node_name]:
-                return frozen[node_name].pop(0)
-        return _MISSING
-
     def _make_sync_wrapper(self, node_name: str, original_fn: Callable) -> Callable:
         @functools.wraps(original_fn)
         def _wrapped(state: Any, **kwargs: Any) -> Any:
@@ -770,11 +758,7 @@ class ArgusSession:
             handler_token = install_handler(tracker) if tracker else None
             t0 = time.perf_counter()
             try:
-                frozen_out = self._pop_frozen_output(node_name)
-                if frozen_out is not _MISSING:
-                    output = frozen_out
-                else:
-                    output = original_fn(state, **kwargs)
+                output = original_fn(state, **kwargs)
                 duration = (time.perf_counter() - t0) * 1000
                 if tracker:
                     remove_handler(tracker, handler_token)
@@ -827,11 +811,7 @@ class ArgusSession:
             handler_token = install_handler(tracker) if tracker else None
             t0 = time.perf_counter()
             try:
-                frozen_out = self._pop_frozen_output(node_name)
-                if frozen_out is not _MISSING:
-                    output = frozen_out
-                else:
-                    output = await original_fn(state, **kwargs)
+                output = await original_fn(state, **kwargs)
                 duration = (time.perf_counter() - t0) * 1000
                 if tracker:
                     remove_handler(tracker, handler_token)
@@ -1939,8 +1919,8 @@ class ArgusSession:
         # outside every node (`_root_error`) and a run that nobody ended —
         # finalized at process exit with no known terminal node run, it may
         # have been cut off anywhere ("unknown"). A stream its caller abandoned,
-        # or a run the user aborted with Ctrl-C, is "cancelled" (ArgusWatcher
-        # records either as the root error).
+        # or a run the user aborted with Ctrl-C, is "cancelled" (the
+        # recorder passes either as the root error).
         cancelled = isinstance(
             self._root_error, (GeneratorExit, asyncio.CancelledError, KeyboardInterrupt)
         )
@@ -2204,8 +2184,7 @@ class ArgusSession:
     def finalize(self) -> None:
         """Persist the run record.
 
-        Optional for ArgusWatcher — invoke/ainvoke persist automatically.
-        Still the explicit flush for standalone ArgusSession pipelines.
+        The explicit flush for standalone ArgusSession pipelines.
         Idempotent: a second call is a no-op.
         """
         self._finalize()
@@ -2214,53 +2193,3 @@ class ArgusSession:
     def force_finalize(self) -> None:
         """Alias for finalize() — used by legacy code and replay engine."""
         self._finalize()
-
-    def begin_new_run(self) -> None:
-        """Reset session state so the next invoke() is recorded as a fresh run.
-
-        ArgusWatcher reuses one session across repeated invoke() calls (its node
-        wrappers close over it). Without this reset the first run sets
-        ``_completed`` and every later finalize() is a no-op — only the first
-        run would ever be persisted. Called by the watcher when the outermost
-        invoke()/stream()/batch() begins on an already-completed session.
-        """
-        with self._lock:
-            self.run_id = generate_run_id()
-            self.parent_run_id = None
-            self.replay_from_step = None
-            self._events = []
-            self._judge_scores = []
-            self._step_index = 0
-            self._in_flight_steps = 0
-            self._initial_state = {}
-            self._started_at = datetime.now(timezone.utc).isoformat()
-            self._completed = False
-            self._root_error = None
-            self._defer_auto_finalize = False
-            self._node_attempt_counts = {}
-            self._completed_terminals = set()
-        with self._pending_judges_lock:
-            self._pending_judges.clear()
-        atexit.register(self._atexit_finalize)
-
-    def reset_for_resume(self, parent_run_id: str) -> None:
-        """Reset session state so post-interrupt steps are captured in a new run record.
-
-        Called by ArgusWatcher.resume() before re-invoking the graph.
-        The new run record will have parent_run_id set so cmd_show can stitch
-        the chain together across the interrupt boundary.
-        """
-        with self._lock:
-            self.run_id = generate_run_id()
-            self.parent_run_id = parent_run_id
-            self._events = []
-            self._judge_scores = []
-            self._step_index = 0
-            self._in_flight_steps = 0
-            self._initial_state = {}
-            self._started_at = datetime.now(timezone.utc).isoformat()
-            self._completed = False
-            self._root_error = None
-            self._defer_auto_finalize = False
-            self._node_attempt_counts = {}
-            self._completed_terminals = set()

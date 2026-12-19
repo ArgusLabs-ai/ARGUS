@@ -10,8 +10,8 @@ Nothing on ``StateGraph`` or ``Pregel`` is replaced. The old version patched
 ``StateGraph.compile`` and six ``Pregel`` methods; an install → uninstall →
 install cycle once left LangGraph patched in the host interpreter for good.
 
-A graph the test already attached (``ArgusRecorder().attach(app)`` tags its runs;
-``ArgusWatcher`` marks the compiled app) is left to that recorder, so no run is
+A graph the test already attached (``ArgusRecorder().attach(app)`` tags its runs)
+is left to that recorder, so no run is
 recorded twice. LangChain offers no way to unregister a hook, so
 ``uninstall_auto_instrumentation`` switches the handler off instead.
 """
@@ -114,8 +114,8 @@ class _AutoRecorder(BaseCallbackHandler):
         if (metadata or {}).get(ATTACHED_MARK) or (metadata or {}).get("langgraph_node"):
             return None  # an explicit attach records it; or a node of an unrecorded graph
         app = _graph_on_stack()
-        if app is None or getattr(app, "_argus_auto_persist", False):
-            return None  # not a graph, or ArgusWatcher owns it
+        if app is None:
+            return None  # not a graph
         rec = self._recorder_for(app)
         with self._lock:
             self._route[run_id] = rec

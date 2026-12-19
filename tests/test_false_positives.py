@@ -14,27 +14,22 @@ from typing import TypedDict
 import pytest
 from langgraph.graph import StateGraph
 
-from argus import ArgusWatcher
+from argus import ArgusRecorder
 from argus.session import ArgusSession
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 def _run_pipeline(graph: StateGraph, initial_state: dict) -> tuple[str, dict[str, str]]:
     """Run a pipeline through ARGUS, return (overall_status, {node: status})."""
-    watcher = ArgusWatcher(graph, semantic_judge=False)
-    app = graph.compile()
-    app.invoke(initial_state)
-    # wait for auto-finalize
-    if watcher._session and not watcher._session._completed:
-        watcher.finalize()
+    recorder = ArgusRecorder(semantic_judge=False)
+    recorder.attach(graph.compile()).invoke(initial_state)
 
     node_statuses = {}
     overall = "clean"
-    if watcher._session:
-        for ev in watcher._session._events:
-            node_statuses[ev.node_name] = ev.status
-            if ev.status != "pass":
-                overall = ev.status
+    for ev in recorder.session._events:
+        node_statuses[ev.node_name] = ev.status
+        if ev.status != "pass":
+            overall = ev.status
     return overall, node_statuses
 
 

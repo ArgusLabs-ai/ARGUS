@@ -10,7 +10,7 @@ sanctions screen on their primary name, a claim priced with a $0 line item.
 
 Guards on the other side: a real loop still self-corrects (a ReAct agent that
 404s, fixes its arguments and succeeds stays clean), and a healthy fan-out stays
-clean. Nothing is patched — `patch_graph` raises throughout.
+clean.
 """
 
 from __future__ import annotations
@@ -39,14 +39,6 @@ from langgraph.types import Send  # noqa: E402
 pytestmark = pytest.mark.integration
 
 NAMES = ["Maria Lopez Garcia", "Maria Lopez", "M. Lopez"]
-
-
-@pytest.fixture(autouse=True)
-def _unwrapped(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the pivot path wraps nothing")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
 
 
 class _Screen(TypedDict, total=False):
