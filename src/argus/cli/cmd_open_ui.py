@@ -1219,8 +1219,8 @@ def _make_handler(
                     self._send_json({"error": "run not found"}, 404)
                     return
 
-                # The code half of a rerun comes from the refs a wrap-path run
-                # stored about itself, or from the user's app factory. A trace
+                # The code half of a rerun comes from the refs an old run file
+                # holds about itself, or from the user's app factory. A trace
                 # holds state, not code, and replay never guesses where a
                 # node's function lives (#79).
                 refs = run_record.node_fn_refs or {}

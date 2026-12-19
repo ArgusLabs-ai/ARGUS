@@ -302,7 +302,7 @@ class NodeEvent:
     goto: list[str] = field(default_factory=list)
     # The Pregel superstep this step ran in, as "<parent checkpoint ns>#<step>".
     # Parallel `Send` workers share it; loop iterations do not. None when the
-    # trace carries no step metadata (trace-file ingest, the wrap path).
+    # trace carries no step metadata (trace-file ingest, ``ArgusSession.wrap``).
     superstep: str | None = None
     # What the run reviewer verified on this step (argus.review): dicts with
     # kind / claim / why / correction / role ("confirms" | "promoted" | "advisory").
@@ -616,10 +616,10 @@ class LLMInvestigationConfig:
 
 @dataclass
 class ArgusConfig:
-    """Typed configuration for ArgusWatcher / ArgusSession.
+    """Typed configuration for ArgusSession.
 
     Consolidates all monitoring parameters into a single validated object.
-    Pass to ArgusWatcher(config=...) or ArgusSession(config=...).
+    Pass to ArgusSession(config=...).
     Individual kwargs are still accepted for backward compatibility.
     """
 
@@ -630,6 +630,8 @@ class ArgusConfig:
     redact_functions: dict[str, Callable[[Any], Any]] | None = None
     redact_patterns: bool = False  # auto-detect secret-shaped values
     persist_state: bool = True
+    # Ignored: HTTP recording went with the wrap path (#83). The field stays so calls that
+    # pass it, by name or by position, keep their meaning.
     record_http: bool = True
     semantic_judge: bool = False  # opt-in; heuristics-only until semantic_judge=True
     judge_model: str = "gpt-4o"

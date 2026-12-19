@@ -265,15 +265,13 @@ def test_schema_rejects_unknown_fields():
 
 
 @pytest.mark.integration
-def test_real_langgraph_run_leaks_nothing(monkeypatch):
+def test_real_langgraph_run_leaks_nothing():
     pytest.importorskip("langgraph")
     from langchain_core.tools import tool
     from langgraph.graph import END, START, StateGraph
 
     from argus.recorder import ArgusRecorder
     from argus.storage import load_run
-
-    monkeypatch.setattr("argus.patcher.patch_graph", lambda *a, **k: 1 / 0)
 
     class State(TypedDict, total=False):
         canary_customer_ssn: str

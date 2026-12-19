@@ -82,7 +82,6 @@ The test suite is currently integration/smoke-style. Dedicated unit tests are ne
 - `replay.py` — state restoration and selective rerun
 - `semantic_checker.py` — LLM judge coherence checks
 - `registry.py` — signature matching strategies
-- `http_recorder.py` — HTTP record/playback for deterministic reruns
 - `heuristic_engine.py` — pattern matching and candidate promotion
 - `cloud.py` — Supabase sync logic
 

@@ -52,13 +52,6 @@ def search_corpus(q: str) -> list[str]:
     return [f"passage about {q}", "another passage"]
 
 
-def _no_patching(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — a new user is on ArgusRecorder")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 def _pipeline(*, retrieve_docs, draft_text, citations):
     """Build the graph. Nodes return updates, the way LangGraph is actually written."""
 
@@ -107,7 +100,6 @@ def _healthy():
 
 
 def _run(monkeypatch, app, **recorder_kw):
-    _no_patching(monkeypatch)
     recorder = ArgusRecorder(consumers=CONSUMERS, **recorder_kw)
     result = recorder.attach(app).invoke({"query": "How do agents fail silently?"})
     return result, load_run(recorder.session.run_id)
@@ -267,11 +259,10 @@ def test_missing_sources_blames_retrieve_not_draft(monkeypatch):
 
 
 @pytest.mark.integration
-def test_new_user_cli_argus_check_fails_the_silent_graph(monkeypatch):
+def test_new_user_cli_argus_check_fails_the_silent_graph():
     """The whole new-user loop: attach, invoke, `argus check last`."""
     from argus.cli.main import app as cli
 
-    _no_patching(monkeypatch)
 
     def ingest(state: PipelineState) -> dict:
         return {"query": state["query"]}

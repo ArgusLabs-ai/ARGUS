@@ -127,7 +127,7 @@ def _check_storage() -> tuple[bool, str]:
 
 
 def _check_replay_readiness() -> tuple[bool, str]:
-    """Check if the most recent run has node_fn_refs for factory-free replay."""
+    """A trace replays from ``--app``; an old run file's own references must import."""
     from argus.storage import runs_dir  # noqa: PLC0415
 
     stored_runs = runs_dir(create=False)
@@ -145,10 +145,7 @@ def _check_replay_readiness() -> tuple[bool, str]:
 
     refs = data.get("node_fn_refs")
     if not refs:
-        return False, (
-            "latest run has no node_fn_refs — replay requires --app flag. "
-            "Re-record with the latest ARGUS to enable factory-free replay."
-        )
+        return True, "ready — pass your graph: argus replay <run> <node> --app module:fn"
 
     # Try importing each node function
     import os

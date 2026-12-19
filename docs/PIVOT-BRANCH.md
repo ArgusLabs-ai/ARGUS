@@ -6,7 +6,7 @@ Last updated: 5 Oct 2026 (the launch merge; see **Where things stand** below).
 Same product: silent failures, origin blame, CI gate (`argus check`).  
 Different capture: fat traces → ledger (notebook) → rules, with an LLM reviewer that has to agree before a judgement call fails CI. No wrapping the graph engine.
 
-**Do not merge wrap deletion into `master`.** The first PR into `master` is additive: `ArgusRecorder` sits next to `ArgusWatcher`.
+**The pivot is complete (#83, 19 Dec 2026).** The wrap path (`patcher.py`, `watcher.py`, `http_recorder.py`) is deleted and `ArgusRecorder` is the only LangGraph capture path. See [The wrap path is gone](#the-wrap-path-is-gone-83). Older sections below describe the branch as it was when they were written.
 
 ---
 
@@ -80,7 +80,7 @@ after it.
 | ~~#149~~ | **Closed:** built as the run reviewer (last section). Follow-ups not filed yet: a live-model test in CI, an eval written outside the team | — |
 | ~~#57~~ | **Done:** `.github/actions/argus-gate`, used by this repo's own CI, including a run it must fail | — |
 | ~~#25~~ | **Done:** `argus doctor` checks run storage writability, keys and disk usage (#154) | — |
-| #83 | Delete the wrap path (`patcher.py`, `watcher.py`, `http_recorder.py`). Replay continuing the tail (below) still needs the watcher | — |
+| ~~#83~~ | **Done:** the wrap path is deleted; replay continues the tail on the recorder (last section) | — |
 | ~~#91~~ | **Closed:** recorder and session release `_lock` across step grading; parallel fan-out / `.batch()` no longer serialize behind inspection or the sync judge (#195) | — |
 | ~~#160~~, ~~#159~~ | **Closed:** `attach()` warns when the run reviewer has no purpose for some nodes (#193); Elasticsearch `timed_out` / `_shards.failed > 0` → `incomplete_result` (#194) | — |
 | #49 | Re-triage signature severities | — |
@@ -435,9 +435,9 @@ references the run recorded about itself. There is no third source.**
 
 | Run kind | `argus replay` | Code from |
 |---|---|---|
-| Trace (`ArgusRecorder`) | `--only --app module:factory` | the caller's compiled graph |
+| Trace (`ArgusRecorder`) | `--app module:factory`, with or without `--only` | the caller's compiled graph |
 | Trace, no `--app` | exit 1, naming `--app` *and* `argus check <id>` | nothing is imported |
-| Legacy wrap (`ArgusWatcher`) | unchanged, labelled `(legacy refs)` | `node_fn_refs`, captured at record time |
+| Old run file with `node_fn_refs` | unchanged, labelled `(legacy refs)` | the references in the run file |
 
 What went away is the path that *manufactured* the references it lacked: `_auto_locate`
 scanned the project — with an LLM — to guess where each node's function lived, imported
@@ -460,13 +460,9 @@ The dashboard follows the same table (5 Oct): a trace's *Rerun node* takes the n
 the app factory, and with no factory it asks for one instead of guessing
 (`tests/test_ui_api.py`).
 
-### 1. Replay does not continue the graph after the fixed node
+### 1. ~~Replay does not continue the graph after the fixed node~~ — done (#83)
 
-You can rerun `rerank` from the notebook. You cannot yet say “rerank is fixed — now also run summarize and answer on the new docs.” `--only` is the live path. Full resume still needs the old wrap’s function pointers.
-
-**Done when:** `argus replay <id> rerank --app ...` (without `--only`) continues the tail from the new update, still without wrapping compile.
-
-Until then that non-`--only` path runs through the legacy `ArgusWatcher` wrap (`_replay_with_factory`). Its factory may return the `StateGraph` or `graph.compile()`. The compiled form used to be refused ("must return a StateGraph or CompiledGraph. Got: CompiledStateGraph"): the unwrap looked for `.graph`, and LangGraph 0.2+ exposes the builder as `.builder`. Guarded by `test_an_app_factory_returning_a_compiled_graph_replays`.
+See [The wrap path is gone](#the-wrap-path-is-gone-83).
 
 ### 2. Node function is read off a LangGraph-internal field
 
@@ -493,9 +489,7 @@ Ledger has tool callbacks. No urllib3 monkeypatch on this path. No fake `http=[]
 
 Recorder is LangGraph-specific. Skinny traces (payloads stripped) must refuse, not “pass.” CrewAI etc. later. Merged state posing as updates refuses too (#82) — re-measure its threshold when a new adapter lands.
 
-### 7. Do not delete `patcher.py` / `ArgusWatcher` yet (#83)
-
-Blocked on (1). (4) is done. First `master` PR keeps the wrap beside the recorder.
+### 7. ~~Delete `patcher.py` / `ArgusWatcher`~~ — done (#83)
 
 ### 11. ~~Recorder lock is held across grading~~ — done (#91 / #195)
 
@@ -2131,3 +2125,36 @@ passed. The recorder now reads the graph's state schema once in `bind` (`_field_
 to such a field: strict `type_drift` on the writer (the same failure type the baseline type rule
 uses, so no new UI label). A `str` field holding JSON is untouched and stays `json_in_string`.
 No schema (trace ingest, a graph without `builder`) → no rule. Tests: `tests/test_schema_type_break.py`.
+
+## The wrap path is gone (#83)
+
+`patcher.py`, `watcher.py`, `http_recorder.py` and the `ArgusWatcher` export are deleted. What still
+held them was replay: `argus replay <id> <node> --app ...` without `--only` ran the whole graph
+from START through the watcher, with earlier nodes answering from the recording.
+
+It now copies the caller's builder, points START at the node, and records the copy with
+`ArgusRecorder` (`replay._replay_with_factory`). No node function is wrapped and the caller's graph
+is not changed.
+
+- **State** is what the earlier steps left behind, once. The old way fed that state in *and* replayed
+  the updates, so an `operator.add` field held its earlier items twice.
+- **Each restarted node gets its recorded input** through `Send`, so fan-out workers get their own item.
+- **Parallel branches:** steps from the same superstep start again with the node. A branch that had
+  already finished is dropped from the joins that wait for it, or they would never fire.
+- **Subgraphs** are rerun whole, whichever inner node was named; `--set` / `--patch` on an inner node
+  is refused.
+- Routers before the node are not asked again. Earlier nodes are not steps of the new run; `argus diff`
+  shows them as frozen.
+
+Ceiling: a trace without supersteps (LangSmith ingest) cannot say which *earlier* rows ran beside the
+node, so those count as done.
+
+Gone with the watcher, with no recorder equivalent: HTTP cassettes, `investigate`, `redact_patterns`,
+`redact_functions`, `persist_state`, `sample_rate`, `dry_run` and the latency thresholds (all but the
+cassettes are still on `ArgusSession`). `ArgusConfig.record_http` is kept and ignored, so positional
+calls do not shift. The tests that monkeypatched `patch_graph` to raise lost that line: there is
+nothing left to call.
+
+Tests: `tests/test_replay_tail.py`. The detection suites that ran on the watcher
+(`test_complex_pipelines`, `test_e2e_langgraph`, `test_false_positives`, `test_async_judge_e2e`) run
+on the recorder.

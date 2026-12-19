@@ -200,9 +200,9 @@ def replay_run(
     if only:
         header.append("  (isolated)", style="italic dim")
     if has_node_refs:
-        # The wrap path recorded where its own functions live, and replay still
-        # imports them for those runs. Labelled because it is the legacy route:
-        # new runs are traces and get their code from `--app` (#79).
+        # The run file names its own functions (an old run, or `argus locate`),
+        # and replay imports them. Labelled because it is the legacy route: new
+        # runs are traces and get their code from `--app` (#79).
         header.append("  (legacy refs)", style="italic dim")
     if patch is not None:
         header.append("  + patch", style="italic yellow")
@@ -238,8 +238,7 @@ def replay_run(
     console.print()
     console.print(
         "  [yellow]note:[/yellow] [dim]external API calls, DB reads, and timestamps "
-        "execute live — results may differ from the original run. "
-        "Use [bold]record_http=True[/bold] during recording for deterministic reruns.[/dim]"
+        "execute live — results may differ from the original run.[/dim]"
     )
     console.print()
 

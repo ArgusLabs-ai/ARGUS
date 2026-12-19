@@ -4,20 +4,11 @@ Detects silent failures, semantic degradation, and handoff contract
 violations before deployment. Framework-agnostic core with a
 first-class LangGraph adapter.
 
-LangGraph usage (fat-trace recorder — no engine wrap):
+LangGraph usage:
     from argus import ArgusRecorder
 
     app = ArgusRecorder().attach(app)   # compiled graph
     app.invoke(state)                   # persisted automatically
-
-LangGraph usage (legacy wrap path):
-    from argus import ArgusWatcher
-
-    watcher = ArgusWatcher(validators={
-        "my_node": lambda out: (out.get("score", 0) > 0.5, "Score too low"),
-    })
-    app = watcher.attach(graph)     # StateGraph or compiled app
-    result = app.invoke(state)      # persisted automatically
 
 Framework-agnostic usage (Prefect, Temporal, raw Python, etc.):
     from argus import ArgusSession
@@ -51,12 +42,10 @@ except Exception:
 from argus.models import ArgusConfig, LLMInvestigationConfig
 from argus.recorder import ArgusRecorder, report_tool_call
 from argus.session import ArgusSession
-from argus.watcher import ArgusWatcher
 
 __all__ = [
     "ArgusConfig",
     "ArgusRecorder",
-    "ArgusWatcher",
     "ArgusSession",
     "LLMInvestigationConfig",
     "__version__",

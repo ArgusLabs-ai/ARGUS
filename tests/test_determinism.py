@@ -29,7 +29,6 @@ from argus.models import ArgusConfig, LLMInvestigationConfig, SemanticCheckResul
 from argus.review import Reviewer
 from argus.semantic_checker import check_semantic_coherence
 from argus.storage import load_run, save_run
-from argus.watcher import ArgusWatcher
 
 # ── the fake HTTP layer ──────────────────────────────────────────────────────
 
@@ -616,14 +615,6 @@ class TestConfig:
 
         session = ArgusSession(llm_investigation=LLMInvestigationConfig(enabled=True))
         assert session._sampling == (0.0, None)
-
-    @pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
-    def test_the_watcher_takes_the_settings_and_validates_them(self):
-        watcher = ArgusWatcher(judge_temperature=0, judge_seed=5)
-        assert (watcher._config.judge_temperature, watcher._config.judge_seed) == (0, 5)
-        with pytest.raises(ValueError, match="judge_seed"):
-            ArgusWatcher(judge_seed="0")
-
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Through a real session, and into the run file

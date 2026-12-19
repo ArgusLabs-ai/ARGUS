@@ -2,7 +2,7 @@
 
 The decision this encodes: a rerun's *state* always comes from the ledger, and
 its *code* comes from exactly two places — the caller's graph (`--app`), or
-references the run recorded about itself at record time (the legacy wrap path).
+function references in a run file saved before the wrap path was removed.
 Replay never goes looking for the code it was not given.
 
 One test per branch, plus the branch that must stay gone: replay used to scan
@@ -222,7 +222,7 @@ def test_replay_never_goes_looking_for_a_traces_functions(monkeypatch):
         engine.replay(run_id, "summarize")
 
 
-# ── branch 2: a legacy watcher run ───────────────────────────────────────────
+# ── branch 2: an old run file with function references ───────────────────────────────────────────
 
 
 def _node_for_legacy(s: _S) -> dict:
@@ -231,11 +231,10 @@ def _node_for_legacy(s: _S) -> dict:
 
 
 @pytest.mark.integration
-def test_a_watcher_run_still_replays_from_the_refs_it_recorded():
-    """Legacy wrap path: the run recorded where its own functions live."""
+def test_an_old_run_file_still_replays_from_the_refs_it_recorded():
+    """A run file from before #83, which names its own functions."""
     run_id = _trace_run()
     record = load_run(run_id)
-    # What ArgusWatcher captures at record time (watcher._capture_node_fn_refs).
     record.node_fn_refs = {"summarize": f"{__name__}:_node_for_legacy"}
     save_run(record)
 

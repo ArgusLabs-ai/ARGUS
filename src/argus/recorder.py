@@ -1,9 +1,7 @@
 """Fat-trace recorder — ingest, without wrapping the graph engine.
 
-The pivot's layer 1 (``docs/ARGUS-PIVOT-CONTRIBUTORS.pdf`` §4). ARGUS's old
-capture path mutates ``graph.nodes`` before compile and rebinds the compiled
-app's ``invoke`` / ``stream`` / ``batch`` (``patcher.py``, ``watcher.py``). This
-one does none of that: it rides LangGraph's own callback stream, which already
+The pivot's layer 1 (``docs/ARGUS-PIVOT-CONTRIBUTORS.pdf`` §4). It patches
+nothing: it rides LangGraph's own callback stream, which already
 reports each node by name with the state going in and **the dict the node
 returned** — the update, before the framework merges it. That update is the
 whole point. A node that searches, discards the result and returns ``{}`` leaves
@@ -29,8 +27,6 @@ a key is configured (``argus key set`` or ``argus login``) and off otherwise.
 Force it either way with ``ArgusRecorder(semantic_judge=True|False)``. When the
 reviewer runs, the per-step judge does not: it can only drop a warning, and the
 reviewer needs that warning to decide.
-
-``ArgusWatcher`` still works and is untouched.
 """
 
 from __future__ import annotations
@@ -1340,7 +1336,7 @@ def report_tool_call(
     call. The LangSmith ingest path is untouched.
 
     Resolution: ``recorder=`` wins; else the module-level current-recorder
-    registry (set when the watcher attaches a run, cleared at run end, even on
+    registry (set when a run starts, cleared at run end, even on
     a crash); else there is no recorder. ``config=`` wins for the step; else
     the ambient langchain config is read (lazy import — argus itself does not
     hard-require langchain at import time). The step is the config's ``run_id``

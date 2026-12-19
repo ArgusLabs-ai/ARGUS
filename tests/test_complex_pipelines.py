@@ -21,7 +21,7 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from argus import ArgusWatcher
+from argus import ArgusRecorder
 from argus.storage import load_run
 
 # ── State schemas ────────────────────────────────────────────────────────────
@@ -65,14 +65,13 @@ class BatchState(TypedDict, total=False):
 
 
 def _run(graph: StateGraph, state: dict, **kw) -> tuple[Any, str]:
-    watcher = ArgusWatcher(**kw)
-    app = watcher.attach(graph)
+    recorder = ArgusRecorder(semantic_judge=False, **kw)
+    app = recorder.attach(graph.compile())
     try:
         result = app.invoke(state)
     except Exception:
         result = None
-    watcher.finalize()
-    return result, watcher.run_id
+    return result, recorder.run_ids[-1]
 
 
 # ── 1. Full RAG pipeline — clean path ────────────────────────────────────────

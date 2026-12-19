@@ -201,15 +201,13 @@ def test_reinstall_then_uninstall_leaves_nothing_patched():
     from langgraph.graph.state import StateGraph
     from langgraph.pregel import Pregel
 
-    from argus.watcher import _RUNTIME_METHODS
-
     for _ in range(2):
         install_auto_instrumentation()
         uninstall_auto_instrumentation()
 
     still_patched = [
         name
-        for name in (*_RUNTIME_METHODS, "compile")
+        for name in ("invoke", "ainvoke", "stream", "astream", "batch", "abatch", "compile")
         for cls in (StateGraph if name == "compile" else Pregel,)
         if getattr(getattr(cls, name), "_argus_pytest_wrapped", False)
     ]

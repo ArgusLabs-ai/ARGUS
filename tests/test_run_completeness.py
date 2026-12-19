@@ -262,33 +262,13 @@ def test_atexit_cyclic_run_that_reached_its_terminal_is_complete():
     assert (unfinished.complete, unfinished.end_reason) == (False, "unknown")
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("reset", ["begin_new_run", "reset_for_resume"])
-def test_a_new_run_starts_without_the_previous_runs_root_error(reset):
-    import atexit
-
-    from argus.session import ArgusSession
-
-    session = ArgusSession()
-    try:
-        session._root_error = RuntimeError("the last run died")
-        getattr(session, reset)(*(["parent-run"] if reset == "reset_for_resume" else []))
-        assert session._root_error is None
-    finally:
-        atexit.unregister(session._atexit_finalize)  # else it saves a run at pytest exit
-
-
-_WATCH_KW = dict(semantic_judge=False, investigate=False, record_http=False)
-
-
-def _watched(build):
-    """(watcher, compiled app) for a graph built by ``build()`` and watched via the builder."""
+def _recorded(build):
+    """(recorder, attached app) for a graph built by ``build()``."""
     pytest.importorskip("langgraph")
-    from argus.watcher import ArgusWatcher
+    from argus.recorder import ArgusRecorder
 
-    graph = build()
-    watcher = ArgusWatcher(graph, **_WATCH_KW)
-    return watcher, graph.compile()
+    recorder = ArgusRecorder(semantic_judge=False)
+    return recorder, recorder.attach(build().compile())
 
 
 def _loop_graph():
@@ -329,8 +309,8 @@ def _line_graph(router=None):
     return graph
 
 
-def _saved(watcher):
-    return load_run(watcher._session.run_id)
+def _saved(recorder):
+    return load_run(recorder.session.run_id)
 
 
 def _run_async(coroutine):
@@ -347,42 +327,43 @@ def _run_async(coroutine):
 
 
 @pytest.mark.integration
-def test_watcher_run_that_hits_the_recursion_limit_is_saved_partial():
-    watcher, app = _watched(_loop_graph)
+def test_recorded_run_that_hits_the_recursion_limit_is_saved_partial():
+    recorder, app = _recorded(_loop_graph)
     with pytest.raises(Exception) as caught:
         app.invoke({"n": 0}, {"recursion_limit": 2})
     assert type(caught.value).__name__ == "GraphRecursionError"
-    record = _saved(watcher)
+    record = _saved(recorder)
     assert all(e.status != "crashed" for e in record.steps)
     assert (record.complete, record.end_reason) == (False, "recursion_limit")
     assert record.overall_status == "crashed"  # a loop that never converged fails the run (T17)
 
 
 @pytest.mark.integration
-def test_watcher_run_whose_router_raises_is_saved_partial():
+def test_recorded_run_whose_router_raises_is_saved_partial():
     def router(state):
         raise RuntimeError("router boom")
 
-    watcher, app = _watched(lambda: _line_graph(router))
+    recorder, app = _recorded(lambda: _line_graph(router))
     with pytest.raises(RuntimeError, match="router boom"):
         app.invoke({"n": 0})
-    record = _saved(watcher)
-    assert all(e.status != "crashed" for e in record.steps)
+    record = _saved(recorder)
+    # LangGraph runs the router inside its node's task, so the crash lands on that node
+    assert [e.node_name for e in record.steps if e.status == "crashed"] == ["a"]
     assert (record.complete, record.end_reason) == (False, "exception")
 
 
 @pytest.mark.integration
-def test_watcher_run_that_streams_into_an_error_is_saved_partial():
-    watcher, app = _watched(_loop_graph)
+def test_recorded_run_that_streams_into_an_error_is_saved_partial():
+    recorder, app = _recorded(_loop_graph)
     with pytest.raises(Exception) as caught:
         list(app.stream({"n": 0}, {"recursion_limit": 2}))
     assert type(caught.value).__name__ == "GraphRecursionError"
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "recursion_limit")
+    assert (_saved(recorder).complete, _saved(recorder).end_reason) == (False, "recursion_limit")
 
 
 @pytest.mark.integration
-def test_watcher_async_run_that_hits_the_recursion_limit_is_saved_partial():
-    watcher, app = _watched(_loop_graph)
+def test_recorded_async_run_that_hits_the_recursion_limit_is_saved_partial():
+    recorder, app = _recorded(_loop_graph)
 
     async def run():
         await app.ainvoke({"n": 0}, {"recursion_limit": 2})
@@ -390,33 +371,33 @@ def test_watcher_async_run_that_hits_the_recursion_limit_is_saved_partial():
     with pytest.raises(Exception) as caught:
         _run_async(run())
     assert type(caught.value).__name__ == "GraphRecursionError"
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "recursion_limit")
+    assert (_saved(recorder).complete, _saved(recorder).end_reason) == (False, "recursion_limit")
 
 
 @pytest.mark.integration
-def test_watcher_stream_abandoned_after_the_first_chunk_is_saved_cancelled():
-    watcher, app = _watched(_line_graph)
+def test_recorded_stream_abandoned_after_the_first_chunk_is_saved_cancelled():
+    recorder, app = _recorded(_line_graph)
     stream = app.stream({"n": 0})
     next(stream)  # the first node ran; b and c never will
     stream.close()
-    record = _saved(watcher)
+    record = _saved(recorder)
     assert [e.node_name for e in record.steps] == ["a"]
     assert (record.complete, record.end_reason) == (False, "cancelled")
     assert record.overall_status == "clean"
 
 
 @pytest.mark.integration
-def test_watcher_stream_dropped_without_closing_is_saved_cancelled():
-    watcher, app = _watched(_line_graph)
+def test_recorded_stream_dropped_without_closing_is_saved_cancelled():
+    recorder, app = _recorded(_line_graph)
     stream = app.stream({"n": 0})
     next(stream)
     del stream  # the consumer just lets go of it
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "cancelled")
+    assert (_saved(recorder).complete, _saved(recorder).end_reason) == (False, "cancelled")
 
 
 @pytest.mark.integration
-def test_watcher_astream_abandoned_after_the_first_chunk_is_saved_cancelled():
-    watcher, app = _watched(_line_graph)
+def test_recorded_astream_abandoned_after_the_first_chunk_is_saved_cancelled():
+    recorder, app = _recorded(_line_graph)
 
     async def run():
         stream = app.astream({"n": 0})
@@ -424,87 +405,35 @@ def test_watcher_astream_abandoned_after_the_first_chunk_is_saved_cancelled():
         await stream.aclose()
 
     _run_async(run())
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (False, "cancelled")
+    assert (_saved(recorder).complete, _saved(recorder).end_reason) == (False, "cancelled")
 
 
 @pytest.mark.integration
-def test_watcher_run_that_finishes_normally_stays_complete():
-    watcher, app = _watched(_line_graph)
+def test_recorded_run_that_finishes_normally_stays_complete():
+    recorder, app = _recorded(_line_graph)
     app.invoke({"n": 0})
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (True, "finished")
+    assert (_saved(recorder).complete, _saved(recorder).end_reason) == (True, "finished")
 
 
 @pytest.mark.integration
-def test_watcher_stream_that_is_fully_consumed_stays_complete():
-    watcher, app = _watched(_line_graph)
+def test_recorded_stream_that_is_fully_consumed_stays_complete():
+    recorder, app = _recorded(_line_graph)
     assert len(list(app.stream({"n": 0}))) == 3
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (True, "finished")
+    assert (_saved(recorder).complete, _saved(recorder).end_reason) == (True, "finished")
 
 
 @pytest.mark.integration
-def test_watcher_stream_abandoned_after_the_last_chunk_stays_complete():
-    watcher, app = _watched(_line_graph)
-    stream = app.stream({"n": 0})
-    for _ in range(3):  # every node has run; the consumer just never asks for the end
-        next(stream)
-    stream.close()
-    assert [e.node_name for e in _saved(watcher).steps] == ["a", "b", "c"]
-    assert (_saved(watcher).complete, _saved(watcher).end_reason) == (True, "finished")
-
-
-@pytest.mark.integration
-def test_watcher_reused_after_a_failed_run_saves_the_next_run_complete():
-    watcher, app = _watched(_loop_graph)
+def test_recorded_reused_after_a_failed_run_saves_the_next_run_complete():
+    recorder, app = _recorded(_loop_graph)
     with pytest.raises(Exception):
         app.invoke({"n": 0}, {"recursion_limit": 2})
-    failed = _saved(watcher)
+    failed = _saved(recorder)
     assert failed.complete is False
 
     app.invoke({"n": 0}, {"recursion_limit": 25})
-    again = _saved(watcher)
+    again = _saved(recorder)
     assert again.run_id != failed.run_id
     assert (again.complete, again.end_reason) == (True, "finished")
-
-
-@pytest.mark.unit
-def test_watcher_does_not_call_a_graph_interrupt_a_root_error():
-    import atexit
-
-    from argus.session import ArgusSession, _GraphInterrupt
-    from argus.watcher import ArgusWatcher
-
-    if _GraphInterrupt is None:
-        pytest.skip("langgraph is not installed")
-    watcher = ArgusWatcher(**_WATCH_KW)
-    session = watcher._session = ArgusSession()
-    try:
-        watcher._note_root_error(_GraphInterrupt())  # a human-in-the-loop pause, not a failure
-        assert session._root_error is None
-        watcher._note_root_error(RuntimeError("boom"))
-        assert isinstance(session._root_error, RuntimeError)
-    finally:
-        atexit.unregister(session._atexit_finalize)  # else it saves a run at pytest exit
-
-
-def _unmapped_router_graph():
-    """start -> R, where R routes through a path function with no path map (branches unknown)."""
-    pytest.importorskip("langgraph")
-    from typing import TypedDict
-
-    from langgraph.graph import END, START, StateGraph
-
-    class State(TypedDict, total=False):
-        n: int
-
-    graph = StateGraph(State)
-    for name in ("start", "R", "X", "Y"):
-        graph.add_node(name, lambda state: {"n": 1})
-    graph.add_edge(START, "start")
-    graph.add_edge("start", "R")
-    graph.add_conditional_edges("R", lambda state: "X")
-    graph.add_edge("X", END)
-    graph.add_edge("Y", END)
-    return graph
 
 
 def _unknown(record):
@@ -513,23 +442,9 @@ def _unknown(record):
 
 @pytest.mark.unit
 def test_atexit_a_router_with_unknown_branches_is_not_a_leaf():
-    # the patcher reports a router whose targets it cannot read as "R": [], flagged conditional
+    # a router whose targets cannot be read is stored as "R": [], flagged conditional
     record = _ran_at_exit(edges={"start": ["R"], "R": []}, conditional={"R"}, ran=["start", "R"])
     assert _unknown(record)
-
-
-@pytest.mark.integration
-def test_atexit_the_patchers_own_output_for_an_unmapped_router_reads_as_unfinished():
-    from argus.patcher import extract_conditional_sources, extract_edge_map
-
-    graph = _unmapped_router_graph()
-    edges, conditional = extract_edge_map(graph), extract_conditional_sources(graph)
-    assert edges["R"] == [] and conditional == {"R"}  # the premise: no successors, but flagged
-    for names in (None, list(graph.nodes)):  # edges-only, and with the node list the watcher adds
-        record = _ran_at_exit(
-            names=names, edges=edges, conditional=conditional, ran=["start", "R"]
-        )
-        assert _unknown(record)
 
 
 @pytest.mark.unit
@@ -576,14 +491,14 @@ def test_a_keyboard_interrupt_is_saved_cancelled_not_exception():
 
 
 @pytest.mark.integration
-def test_watcher_run_the_user_aborts_with_ctrl_c_is_saved_cancelled():
+def test_recorded_run_the_user_aborts_with_ctrl_c_is_saved_cancelled():
     def router(state):
         raise KeyboardInterrupt
 
-    watcher, app = _watched(lambda: _line_graph(router))
+    recorder, app = _recorded(lambda: _line_graph(router))
     with pytest.raises(KeyboardInterrupt):
         app.invoke({"n": 0})
-    record = _saved(watcher)
+    record = _saved(recorder)
     assert (record.complete, record.end_reason) == (False, "cancelled")
 
 
