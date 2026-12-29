@@ -330,6 +330,7 @@ _OPTIONS = [
     ("replay  --delete  path", "str", "drop a state field before replaying (repeatable)"),
     ("replay  --patch  file.json", "str", "state patch document to apply before replaying"),
     ("replay  --dry-run", "flag", "show what the patch changes without executing"),
+    ("replay  --live-http", "flag", "make real calls for a run saved with recorded HTTP"),
     ("replay  --create-missing", "flag", "let the patch add keys that don't exist yet"),
     ("inspect --step / -s  <node>", "str", "node name to inspect  (required)"),
     ("show <id>", "str", "full run id or 8-char prefix"),
@@ -653,6 +654,13 @@ def cmd_replay(
             help="Show what the patch changes without running anything.",
         ),
     ] = False,
+    live_http: Annotated[
+        bool,
+        typer.Option(
+            "--live-http",
+            help="Replay a run saved with recorded HTTP responses, making its calls for real.",
+        ),
+    ] = False,
 ) -> None:
     """Re-run a pipeline from a saved step, optionally patching its state first."""
     from argus.cli.cmd_replay import build_patch
@@ -672,6 +680,7 @@ def cmd_replay(
         patch=patch_doc,
         create_missing=create_missing,
         dry_run=dry_run,
+        live_http=live_http,
     )
 
 

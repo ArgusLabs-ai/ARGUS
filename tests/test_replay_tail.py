@@ -277,3 +277,143 @@ def test_an_unknown_node_names_the_graphs_nodes():
         g.add_node("join", lambda s: {"q": "y"})
         g.add_edge(START, "join")
         ReplayEngine().replay(recorder.run_ids[-1], "a", app_factory=lambda: g)
+
+
+def _loop_once(ran: _Ran):
+    """plan -> a, b -> join -> check -> (plan, once) or end. ``b`` takes two steps."""
+    g = StateGraph(_S)
+    for name in ("plan", "a", "b", "b2", "join", "check", "end"):
+        g.add_node(name, ran.node(name))
+    g.add_edge(START, "plan")
+    g.add_edge("plan", "a")
+    g.add_edge("plan", "b")
+    g.add_edge("b", "b2")
+    g.add_edge(["a", "b2"], "join")
+    g.add_edge("join", "check")
+    g.add_conditional_edges(
+        "check", lambda s: "plan" if s["log"].count("plan") < 2 else "end", ["plan", "end"]
+    )
+    g.add_edge("end", END)
+    return g.compile()
+
+
+_LOOP = ["a", "b", "b2", "check", "end", "join", "plan"]
+
+
+@pytest.mark.parametrize(
+    "from_node, expected",
+    [
+        ("check", sorted([*_LOOP, "check"])),
+        # `a` is done on the first pass and is the fast branch on the second:
+        # the join must wait for `b2` again, so it fires exactly twice.
+        ("b2", sorted([*_LOOP, "b2", "check", "join"])),
+        ("join", sorted([*_LOOP, "check", "join"])),
+    ],
+)
+def test_a_join_fires_again_after_looping_back(from_node, expected):
+    ran, _ = _replay(_loop_once, from_node)
+    assert ran.names == expected
+    for log in (s["log"] for n, s in ran.seen if n == "join"):
+        assert log.count("a") == log.count("b2") == log.count("plan"), "fired before a branch"
+
+
+def _join_with(second: str | None):
+    """a -> b1 -> c1, a -> <second>, both into join, with a way back to a."""
+
+    def build(ran: _Ran):
+        g = StateGraph(_S)
+        branches = ["c1", second] if second else ["c1"]
+        for name in ("a", "b1", *branches, "join", "end"):
+            g.add_node(name, ran.node(name))
+        g.add_edge(START, "a")
+        g.add_edge("a", "b1")
+        g.add_edge("b1", "c1")
+        if second:
+            g.add_edge("a", second)
+        g.add_edge(branches, "join")
+        g.add_conditional_edges("join", lambda s: "end", ["a", "end"])
+        g.add_edge("end", END)
+        return g.compile()
+
+    return build
+
+
+@pytest.mark.parametrize("from_node", ["b1", "c1"])
+@pytest.mark.parametrize("now", ["renamed", None])
+def test_a_sibling_renamed_or_removed_in_the_fixed_app(from_node, now):
+    recorder = ArgusRecorder(semantic_judge=False)
+    recorder.attach(_join_with("b2")(_Ran())).invoke({"q": "x"})
+    ran = _Ran()
+    new_id = ReplayEngine().replay(
+        recorder.run_ids[-1], from_node, app_factory=lambda: _join_with(now)(ran)
+    )
+    assert load_run(new_id).overall_status == "clean"
+    upstream = {"b1": ["b1", "c1"], "c1": ["c1"]}[from_node]
+    assert ran.names == sorted([*upstream, "join", "end", *([now] if now else [])])
+
+
+def test_a_node_inserted_before_the_replayed_one_is_not_started():
+    recorder = ArgusRecorder(semantic_judge=False)
+    recorder.attach(_chain(_Ran())).invoke({"q": "x"})
+    ran = _Ran()
+
+    def fixed():
+        g = StateGraph(_S)
+        for name in ("a", "new", "b", "c"):
+            g.add_node(name, ran.node(name))
+        for edge in ((START, "a"), ("a", "new"), ("new", "b"), ("b", "c"), ("c", END)):
+            g.add_edge(*edge)
+        return g
+
+    ReplayEngine().replay(recorder.run_ids[-1], "b", app_factory=fixed)
+    assert ran.names == ["b", "c"]
+
+
+def test_async_nodes_run():
+    import asyncio
+
+    def build(ran: _Ran):
+        async def b(state):
+            return ran.node("b")(state)
+
+        g = StateGraph(_S)
+        g.add_node("a", ran.node("a"))
+        g.add_node("b", b)
+        g.add_node("c", ran.node("c"))
+        for edge in ((START, "a"), ("a", "b"), ("b", "c"), ("c", END)):
+            g.add_edge(*edge)
+        return g.compile()
+
+    recorder = ArgusRecorder(semantic_judge=False)
+    asyncio.run(recorder.attach(build(_Ran())).ainvoke({"q": "x"}))
+    ran = _Ran()
+    new_id = ReplayEngine().replay(recorder.run_ids[-1], "b", app_factory=lambda: build(ran))
+    assert ran.names == ["b", "c"]
+    assert load_run(new_id).overall_status == "clean"
+
+
+def test_a_run_with_recorded_http_needs_a_flag():
+    from argus.storage import _runs_path
+
+    recorder = ArgusRecorder(semantic_judge=False)
+    recorder.attach(_chain(_Ran())).invoke({"q": "x"})
+    run_id = recorder.run_ids[-1]
+    (_runs_path() / f"{run_id}.http.json").write_text("[{}]", encoding="utf-8")
+    ran = _Ran()
+    with pytest.raises(ValueError, match="--live-http"):
+        ReplayEngine().replay(run_id, "b", app_factory=lambda: _chain(ran))
+    assert ran.names == []
+    ReplayEngine().replay(run_id, "b", app_factory=lambda: _chain(ran), live_http=True)
+    assert ran.names == ["b", "c"]
+
+
+def test_record_http_warns_when_set():
+    import warnings
+
+    from argus.models import ArgusConfig
+
+    with pytest.warns(DeprecationWarning, match="record_http"):
+        ArgusConfig(record_http=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ArgusConfig()

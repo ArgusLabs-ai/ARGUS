@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import importlib
 import importlib.util
@@ -281,6 +282,7 @@ class ReplayEngine:
         state_type: type | None = None,
         patch: dict[str, Any] | None = None,
         create_missing: bool = False,
+        live_http: bool = False,
     ) -> str:
         """Replay a run starting from from_node.
 
@@ -293,12 +295,20 @@ class ReplayEngine:
                 before replaying (see :mod:`argus.state_patch`).  Upstream
                 nodes stay frozen, so only the resumed trajectory changes.
             create_missing: allow the patch to create keys that do not exist
+            live_http: required for a run saved with recorded HTTP responses.
+                Those used to answer its calls; now the calls are really made.
 
         Returns:
             new run-id of the replay run
         """
         record = load_run(run_id)
         row = _row(record, from_node)
+        if not live_http and _has_recorded_http(record.run_id):
+            raise ValueError(
+                f"Run '{record.run_id}' was saved with recorded HTTP responses, which ARGUS no "
+                f"longer plays back. Replaying it makes the calls for real, so an email is sent "
+                "or a card charged again. If that is fine, run `argus replay` with --live-http."
+            )
 
         # A run file that names its own functions (saved before the wrap path
         # was removed, or filled in by `argus locate`) replays from them. A trace
@@ -463,6 +473,7 @@ class ReplayEngine:
 
         sends: list[Any] = []
         tail = _tail_builder(builder, start, sends).compile(store=getattr(graph, "store", None))
+        _seed_joins(tail, start.joins)
         from langgraph.types import Send
 
         for name, raw in start.entries:
@@ -492,11 +503,31 @@ class ReplayEngine:
         # The conditional entry is ours, not a step of the user's graph.
         recorder._subgraphs.add("__start__")
         try:
-            app.invoke(safe_deserialize(start.state, None))
+            state = safe_deserialize(start.state, None)
+            if _has_async_nodes(tail):  # `invoke` cannot run an `async def` node
+                asyncio.run(app.ainvoke(state))
+            else:
+                app.invoke(state)
         except Exception:
             if not _crashed(recorder.session):
                 raise
+        if not recorder.run_ids:
+            raise RuntimeError(f"The replay from '{from_node}' ran but its run was not saved.")
         return recorder.run_ids[-1]
+
+
+def _has_recorded_http(run_id: str) -> bool:
+    """Whether an old version saved HTTP responses beside this run."""
+    from argus.storage import _candidate_runs_dirs
+
+    return any((d / f"{run_id}.http.json").exists() for d in _candidate_runs_dirs())
+
+
+def _has_async_nodes(app: Any) -> bool:
+    from argus.recorder import _async_node_names
+
+    graphs = [app, *(sub for _, sub in app.get_subgraphs(recurse=True))]
+    return any(_async_node_names(g) for g in graphs)
 
 
 @dataclass
@@ -505,7 +536,8 @@ class _TailStart:
 
     state: dict[str, Any]  # what the steps that are not rerun left behind
     entries: list[tuple[str, dict[str, Any]]]  # (node, its input); from_node first
-    done: set[str]  # nodes that already ran
+    # (sources, target) of a join -> the sources it had already heard from
+    joins: dict[tuple[tuple[str, ...], str], set[str]]
 
 
 def _tail_start(record: RunRecord, from_node: str, builder: Any) -> _TailStart:
@@ -520,7 +552,8 @@ def _tail_start(record: RunRecord, from_node: str, builder: Any) -> _TailStart:
     steps = {e.step_index: e.superstep or "" for e in record.steps if e.status != "skipped"}
 
     def outer(row: LedgerRow) -> str:
-        """The top-level node a row belongs to: itself, or the subgraph it ran in."""
+        """The top-level node a row belongs to: itself, or the subgraph it ran in.
+        Not in ``nodes`` when the app given no longer has it."""
         if row.node in nodes:
             return row.node
         return steps.get(row.step_index, "").split(":", 1)[0]
@@ -546,14 +579,16 @@ def _tail_start(record: RunRecord, from_node: str, builder: Any) -> _TailStart:
             links[outer(row)].add(row.node)
             links[row.node].add(outer(row))
 
-    def reaches(source: str) -> set[str]:
+    def reaches(source: str, stop: set[str] | frozenset[str] = frozenset()) -> set[str]:
+        """Nodes that can run after ``source``; paths end at a node in ``stop``."""
         seen: set[str] = set()
         todo = [source]
         while todo:
             for nxt in links.get(todo.pop(), ()):
                 if nxt not in seen:
                     seen.add(nxt)
-                    todo.append(nxt)
+                    if nxt not in stop:
+                        todo.append(nxt)
         return seen
 
     at = next((i for i, r in enumerate(rows) if r.node == from_node), None)
@@ -566,7 +601,12 @@ def _tail_start(record: RunRecord, from_node: str, builder: Any) -> _TailStart:
     cut = min(together)
     # A subgraph's rows do not say which superstep it ran in. One that ended just
     # before this one, and does not lead to it, ran beside it.
-    while cut and rows[cut - 1].node not in nodes and from_node not in reaches(rows[cut - 1].node):
+    while (
+        cut
+        and rows[cut - 1].node not in nodes
+        and outer(rows[cut - 1]) in nodes
+        and from_node not in reaches(rows[cut - 1].node)
+    ):
         cut -= 1
         together.append(cut)
 
@@ -586,6 +626,8 @@ def _tail_start(record: RunRecord, from_node: str, builder: Any) -> _TailStart:
 
     def enter(row: LedgerRow) -> None:
         name = outer(row)
+        if name not in nodes:
+            return  # renamed or removed since the run
         covered.update({row.node, name}, reaches(row.node))
         if row.node in nodes:
             entries.append((name, row.input_state))
@@ -597,9 +639,39 @@ def _tail_start(record: RunRecord, from_node: str, builder: Any) -> _TailStart:
     # Anything that ran later and cannot be reached from here was on a parallel
     # branch: start it too, or whatever joins the branches never runs.
     for row in rows[cut:]:
-        if row.node not in covered and outer(row) not in covered and outer(row) in nodes:
+        if row.node not in covered and outer(row) not in covered:
             enter(row)
-    return _TailStart(state, entries, {outer(r) for r in rows[:cut]} - {n for n, _ in entries})
+
+    # A node that follows a finished one and has no row is new in this app (a
+    # renamed sibling), or the run stopped before it. Unless it leads into, or
+    # follows, a node that starts anyway, it starts too.
+    # ponytail: plain edges only; a new node behind a router is not started,
+    # since nothing recorded says whether the router would have picked it.
+    done = {outer(r) for r in rows[:cut]} - {n for n, _ in entries}
+    ran = {outer(r) for r in rows}
+    for source, target in sorted(builder.edges):
+        if source not in done | {"__start__"} or target in ran or target not in nodes:
+            continue
+        started = {n for n, _ in entries}
+        ahead = reaches(target, done) | {target}
+        if not started & ahead and all(target not in reaches(n, done) for n in started):
+            entries.append((target, state))
+
+    # What each join had heard when the rerun starts. Firing empties it, so in a
+    # loop only the current pass counts. A subgraph reports once, at its last row.
+    joins: dict[tuple[tuple[str, ...], str], set[str]] = {}
+    last = {group(r) or str(i): i for i, r in enumerate(rows[:cut]) if r.node not in nodes}
+    for sources, target in builder.waiting_edges:
+        heard: set[str] = set()
+        for i, row in enumerate(rows[:cut]):
+            if row.node not in nodes and last[group(row) or str(i)] != i:
+                continue
+            if outer(row) in sources:
+                heard.add(outer(row))
+            if heard == set(sources):
+                heard = set()
+        joins[sources, target] = heard - {n for n, _ in entries}
+    return _TailStart(state, entries, joins)
 
 
 def _tail_builder(builder: Any, start: _TailStart, sends: list[Any]) -> Any:
@@ -612,20 +684,35 @@ def _tail_builder(builder: Any, start: _TailStart, sends: list[Any]) -> Any:
 
     tail = copy.copy(builder)
     tail.compiled = False
+    tail.nodes = dict(builder.nodes)
+    tail.channels = dict(builder.channels)
     tail.edges = {e for e in builder.edges if e[0] != START}
     tail.branches = defaultdict(dict)
     tail.branches.update({k: dict(v) for k, v in builder.branches.items() if k != START})
     tail.schemas = {**builder.schemas, _AnyKey: dict(builder.channels)}
     tail.input_schema = _AnyKey
-    tail.waiting_edges = set()
-    for sources, end in builder.waiting_edges:
-        # A join also waits for branches that already finished; they will not
-        # report again.
-        left = tuple(s for s in sources if s not in start.done)
-        if left:
-            tail.waiting_edges.add((left, end))
     tail.add_conditional_edges(START, lambda _state: sends, sorted({n for n, _ in start.entries}))
     return tail
+
+
+def _seed_joins(tail: Any, joins: dict[tuple[tuple[str, ...], str], set[str]]) -> None:
+    """Tell each join about the branches that finished before the rerun starts.
+
+    They will not report again on this pass. The join itself is left whole: in a
+    loop it has to wait for every branch the next time round.
+    """
+    from langgraph.graph import START
+    from langgraph.pregel._write import ChannelWrite, ChannelWriteEntry
+
+    for (sources, target), heard in joins.items():
+        # The channel name is LangGraph's own (`CompiledStateGraph.attach_edge`).
+        channel = f"join:{'+'.join(sources)}:{target}"
+        if channel not in tail.channels:
+            raise RuntimeError(f"Cannot replay: this LangGraph has no channel '{channel}'.")
+        if heard:
+            tail.nodes[START].writers.append(
+                ChannelWrite([ChannelWriteEntry(channel, s) for s in sorted(heard)])
+            )
 
 
 def _strip_line_number(path: str) -> str:

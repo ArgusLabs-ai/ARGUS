@@ -104,8 +104,6 @@ except ImportError:
     _GraphInterrupt = None  # type: ignore[assignment,misc]
     _GraphRecursionError = None  # type: ignore[assignment,misc]
 
-# Sentinel for _pop_frozen_output — distinct from any real output value
-
 # An earlier step in one of these states means the run already has an origin,
 # so a judge-only verdict on a later step is a consequence (see
 # `ArgusSession._judge_may_fail_this_step`). `interrupted` is absent: a

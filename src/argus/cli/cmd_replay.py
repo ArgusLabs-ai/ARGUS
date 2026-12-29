@@ -130,6 +130,7 @@ def replay_run(
     patch: dict[str, Any] | None = None,
     create_missing: bool = False,
     dry_run: bool = False,
+    live_http: bool = False,
 ) -> None:
     try:
         record = load_run(run_id)
@@ -270,6 +271,7 @@ def replay_run(
                 app_factory=factory,
                 patch=patch,
                 create_missing=create_missing,
+                live_http=live_http,
             )
     except Exception as e:
         console.print(f"[red]Replay failed:[/red] {e}")

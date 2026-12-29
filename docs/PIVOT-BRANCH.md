@@ -2139,8 +2139,13 @@ is not changed.
 - **State** is what the earlier steps left behind, once. The old way fed that state in *and* replayed
   the updates, so an `operator.add` field held its earlier items twice.
 - **Each restarted node gets its recorded input** through `Send`, so fan-out workers get their own item.
-- **Parallel branches:** steps from the same superstep start again with the node. A branch that had
-  already finished is dropped from the joins that wait for it, or they would never fire.
+- **Parallel branches:** steps from the same superstep start again with the node. A join is
+  told about the branches that had already finished (`_seed_joins`), or it would never fire. It is not
+  trimmed: in a loop it waits for every branch on the next pass.
+- **A sibling renamed or removed in the fixed app:** the old name is skipped, and a new node that follows
+  a finished one by a plain edge starts too. One behind a router does not.
+- **`async def` nodes** run through `ainvoke`.
+- **Recorded HTTP:** a run with a `.http.json` beside it is refused without `--live-http`.
 - **Subgraphs** are rerun whole, whichever inner node was named; `--set` / `--patch` on an inner node
   is refused.
 - Routers before the node are not asked again. Earlier nodes are not steps of the new run; `argus diff`
@@ -2151,8 +2156,8 @@ node, so those count as done.
 
 Gone with the watcher, with no recorder equivalent: HTTP cassettes, `investigate`, `redact_patterns`,
 `redact_functions`, `persist_state`, `sample_rate`, `dry_run` and the latency thresholds (all but the
-cassettes are still on `ArgusSession`). `ArgusConfig.record_http` is kept and ignored, so positional
-calls do not shift. The tests that monkeypatched `patch_graph` to raise lost that line: there is
+cassettes are still on `ArgusSession`). `ArgusConfig.record_http` is ignored with a
+`DeprecationWarning`; the field stays so positional calls do not shift. The tests that monkeypatched `patch_graph` to raise lost that line: there is
 nothing left to call.
 
 Tests: `tests/test_replay_tail.py`. The detection suites that ran on the watcher

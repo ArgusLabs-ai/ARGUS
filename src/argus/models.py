@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
 
@@ -630,9 +631,9 @@ class ArgusConfig:
     redact_functions: dict[str, Callable[[Any], Any]] | None = None
     redact_patterns: bool = False  # auto-detect secret-shaped values
     persist_state: bool = True
-    # Ignored: HTTP recording went with the wrap path (#83). The field stays so calls that
-    # pass it, by name or by position, keep their meaning.
-    record_http: bool = True
+    # Ignored, with a warning when set: HTTP recording went with the wrap path (#83). The
+    # field stays so positional calls do not shift.
+    record_http: bool | None = None
     semantic_judge: bool = False  # opt-in; heuristics-only until semantic_judge=True
     judge_model: str = "gpt-4o"
     # Failure policy for the per-node semantic judge LLM call.
@@ -660,6 +661,13 @@ class ArgusConfig:
 
     def __post_init__(self) -> None:
         """Cross-validate parameter combinations — fail fast with clear messages (VAR-73)."""
+        if self.record_http is not None:
+            warnings.warn(
+                "ArgusConfig(record_http=) does nothing: ARGUS no longer records HTTP, and a "
+                "replay makes its calls live. Remove the argument.",
+                DeprecationWarning,
+                stacklevel=3,
+            )
         errors: list[str] = []
 
         # ── Type/range checks ────────────────────────────────────────────

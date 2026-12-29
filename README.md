@@ -196,7 +196,8 @@ app = ArgusRecorder(validators=v).attach(graph.compile())
 - `watcher.run_id` is `recorder.run_ids[-1]`. There is no `finalize()`: a run is saved when the call returns.
 - `watcher.resume(...)` is `app.invoke(Command(resume=...), config)`.
 - A field a later node needs is declared with `consumers=`, not read from type hints.
-- `record_http` is gone: a rerun makes its external calls live.
+- `record_http` is gone: a rerun makes its external calls live (see the warning under [Replay](#replay)).
+  `ArgusConfig(record_http=)` is ignored with a `DeprecationWarning`.
 - `investigate`, `redact_patterns`, `redact_functions`, `persist_state`, `sample_rate`, `dry_run` and the
   latency thresholds are options of `ArgusSession` only. `ArgusRecorder` has `redact_keys=`.
 
@@ -450,7 +451,11 @@ so the fix you just made is what runs. ARGUS never goes looking for your source 
 
 Without `--only` the rest of the graph runs too, starting at node_7 with the state it had. Nodes that
 ran in parallel with node_7 start again with it, and a node inside a subgraph reruns the whole subgraph.
-External calls execute live, and the command says so before it runs.
+
+> [!WARNING]
+> **A replay makes its external calls for real.** If a node that runs again sends an email or charges a
+> card, it does so again. Point the app at test credentials first. Continuing a run that an old version
+> saved with recorded HTTP responses is refused unless you pass `--live-http`.
 
 A run file saved by an old version may name its own node functions. It still replays without `--app`,
 labelled `(legacy refs)` in the header.
