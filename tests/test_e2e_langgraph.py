@@ -1,6 +1,6 @@
 """End-to-end LangGraph integration tests.
 
-Builds real LangGraph pipelines, runs them through ArgusWatcher, and
+Builds real LangGraph pipelines, runs them through ArgusRecorder, and
 validates the JSON run records ARGUS produces. No mocking of ARGUS
 internals — these exercise the full detection pipeline end-to-end.
 
@@ -27,7 +27,7 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from argus import ArgusWatcher
+from argus import ArgusRecorder
 from argus.storage import load_run
 
 # ── State schemas ────────────────────────────────────────────────────────────
@@ -56,15 +56,14 @@ class SensitiveState(TypedDict, total=False):
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def _run_pipeline(graph: StateGraph, initial_state: dict, **watcher_kwargs) -> tuple[Any, str]:
-    watcher = ArgusWatcher(**watcher_kwargs)
-    app = watcher.attach(graph)
+def _run_pipeline(graph: StateGraph, initial_state: dict, **recorder_kwargs) -> tuple[Any, str]:
+    recorder = ArgusRecorder(semantic_judge=False, **recorder_kwargs)
+    app = recorder.attach(graph.compile())
     try:
         result = app.invoke(initial_state)
     except Exception:
         result = None
-    watcher.finalize()
-    return result, watcher.run_id
+    return result, recorder.run_ids[-1]
 
 
 # ── Test 1: Happy path ──────────────────────────────────────────────────────
@@ -682,29 +681,3 @@ class TestGraphMetadata:
         assert "a" in record.graph_node_names
         assert "b" in record.graph_node_names
         assert "b" in record.graph_edge_map.get("a", [])
-
-
-# ── Test 15: Dry run (no persistence) ────────────────────────────────────────
-
-class TestDryRun:
-    def test_dry_run_skips_file(self, tmp_path, monkeypatch):
-        (tmp_path / ".argus" / "runs").mkdir(parents=True, exist_ok=True)
-
-        from argus.models import ArgusConfig
-
-        def node(state, **kw):
-            return {"summary": "done", "messages": ["node: ok"]}
-
-        graph = StateGraph(BasicState)
-        graph.add_node("node", node)
-        graph.set_entry_point("node")
-        graph.add_edge("node", END)
-
-        config = ArgusConfig(dry_run=True)
-        watcher = ArgusWatcher(config=config)
-        app = watcher.attach(graph)
-        app.invoke({"query": "test"})
-        watcher.finalize()
-
-        runs_dir = tmp_path / ".argus" / "runs"
-        assert len(list(runs_dir.glob("*.json"))) == 0

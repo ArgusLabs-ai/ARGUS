@@ -61,14 +61,6 @@ def _blamed(record):
     return {f.node for f in record.findings if f.severity == "critical"}
 
 
-@pytest.fixture(autouse=True)
-def _unwrapped(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the pivot path wraps nothing")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 def _linear(state_cls, nodes):
     g = StateGraph(state_cls)
     names = [n for n, _ in nodes]

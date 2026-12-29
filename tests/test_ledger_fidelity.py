@@ -192,7 +192,7 @@ def test_the_ledger_is_the_state_replay_re_feeds():
 
 @pytest.mark.integration
 def test_replaying_a_trace_recorded_run_refuses_instead_of_running_a_placeholder():
-    """A recorder run has no node function refs — only the wrap path captures those.
+    """A recorder run has no node function refs — only old run files hold those.
 
     The recorder registers unannotated placeholders so the successor rules still
     fire; replay must not import one and "re-run" it.
@@ -253,7 +253,7 @@ _ORDER = ["fetch", "transform", "finish"]
 
 @pytest.fixture
 def replayable(tmp_path, monkeypatch):
-    """A run recorded on the wrap path — the only one replay can re-execute."""
+    """A run file that names its own functions, as saved before #83."""
     import importlib
     import sys
 

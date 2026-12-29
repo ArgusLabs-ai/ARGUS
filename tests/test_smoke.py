@@ -529,31 +529,6 @@ def test_config_valid_combinations_pass():
     ArgusConfig(sample_rate=0.5, persist_failures=False)  # OK: some runs persisted
 
 
-# ── Cyclic graph finalize warning (VAR-70) ──────────────────────────────
-
-
-@pytest.mark.unit
-def test_cyclic_graph_warns_without_finalize():
-    """Watcher warns when a cyclic graph is GC'd without finalize()."""
-    import warnings
-
-    from argus.watcher import ArgusWatcher
-
-    session = ArgusSession()
-    session.set_edges({"a": ["b"], "b": ["a"]})  # cycle: a→b→a
-
-    watcher = ArgusWatcher()
-    watcher._session = session
-
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        watcher.__del__()
-        assert len(w) == 1
-        assert "cyclic graph" in str(w[0].message).lower()
-        assert "invoke()" in str(w[0].message)
-        assert "finalize()" in str(w[0].message)
-
-
 # ── VAR-71: Schema versioning + sampling ────────────────────────────────────
 
 
@@ -1267,18 +1242,6 @@ def test_doctor_llm_mode_hosted_login_optional(monkeypatch):
     assert "heuristic" in msg.lower()
     assert "optional" in msg.lower()
     assert "not logged in" not in msg.lower()
-
-
-@pytest.mark.unit
-def test_watcher_defaults_judge_off(monkeypatch):
-    """Env keys must not turn the per-node judge on (VAR-111)."""
-    from argus.models import LLMInvestigationConfig
-    from argus.watcher import ArgusWatcher
-
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-should-not-enable-judge")
-    watcher = ArgusWatcher()
-    assert watcher._config.semantic_judge is False
-    assert LLMInvestigationConfig().semantic_check is False
 
 
 @pytest.mark.unit

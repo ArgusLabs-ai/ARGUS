@@ -1,7 +1,7 @@
 """Spike 1: the fat-trace recorder grades a run with no engine wrap.
 
 Definition of done from the pivot brief §10: a demo graph whose node returns an
-empty update fails the build, without `patcher.patch_graph`.
+empty update fails the build, with nothing in the graph patched.
 """
 
 from __future__ import annotations
@@ -54,19 +54,9 @@ def _build_app(summarize_returns: dict):
     return g.compile()
 
 
-def _no_patching(monkeypatch):
-    """Any use of the old wrap path is a hard failure for this branch."""
-
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the recorder must not wrap the engine")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 @pytest.mark.integration
-def test_empty_update_fails_the_gate_without_patch_graph(monkeypatch):
+def test_empty_update_fails_the_gate():
     """The proof: a silent no-op fails `argus check`, blamed on its own node."""
-    _no_patching(monkeypatch)
 
     app = _build_app({})
     recorder = ArgusRecorder()
@@ -88,9 +78,8 @@ def test_empty_update_fails_the_gate_without_patch_graph(monkeypatch):
 
 
 @pytest.mark.integration
-def test_recorder_does_not_rebind_runtime_methods(monkeypatch):
+def test_recorder_does_not_rebind_runtime_methods():
     """The old path rebinds invoke/stream/batch on the compiled app. This one must not."""
-    _no_patching(monkeypatch)
 
     app = _build_app({})
     before = {m: getattr(app, m) for m in ("invoke", "ainvoke", "stream", "astream", "batch")}
@@ -103,13 +92,12 @@ def test_recorder_does_not_rebind_runtime_methods(monkeypatch):
 
 
 @pytest.mark.integration
-def test_the_update_is_recorded_not_the_merged_state(monkeypatch):
+def test_the_update_is_recorded_not_the_merged_state():
     """Fat, not skinny: the step's own return value survives, unmerged.
 
     This is the single assertion that catches a regression to storing "state
     after" — where `{}` would look like a state still full of `docs`.
     """
-    _no_patching(monkeypatch)
 
     recorder = ArgusRecorder()
     recorder.attach(_build_app({})).invoke({"query": "q"})
@@ -122,9 +110,8 @@ def test_the_update_is_recorded_not_the_merged_state(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_real_update_stays_clean(monkeypatch):
+def test_a_real_update_stays_clean():
     """Guards against a recorder that simply fails everything."""
-    _no_patching(monkeypatch)
 
     recorder = ArgusRecorder()
     recorder.attach(_build_app({"summary": "a real summary of doc-1 and doc-2"})).invoke(
@@ -137,9 +124,8 @@ def test_a_real_update_stays_clean(monkeypatch):
 
 
 @pytest.mark.integration
-def test_contextual_reasons_accumulate_on_the_same_origin(monkeypatch):
+def test_contextual_reasons_accumulate_on_the_same_origin():
     """Every missing field should keep its explanation on the blamed step."""
-    _no_patching(monkeypatch)
 
     g = StateGraph(_S)
     g.add_node("prepare", lambda state: {"query": "prepared"})
@@ -167,7 +153,7 @@ def test_contextual_reasons_accumulate_on_the_same_origin(monkeypatch):
 
 
 @pytest.mark.integration
-def test_contextual_reason_preserves_existing_tool_message(monkeypatch):
+def test_contextual_reason_preserves_existing_tool_message():
     """Contextual blame should append without erasing an existing tool failure.
 
     `prepare` swallows an upstream error into an `error` key and never writes
@@ -180,7 +166,6 @@ def test_contextual_reason_preserves_existing_tool_message(monkeypatch):
     twice — so an empty update yields the tool message alone and nothing to
     append.
     """
-    _no_patching(monkeypatch)
 
     g = StateGraph(_S)
     g.add_node("prepare", lambda state: {"error": "upstream exploded"})
@@ -211,9 +196,8 @@ def test_contextual_reason_preserves_existing_tool_message(monkeypatch):
 
 
 @pytest.mark.integration
-def test_parallel_fan_out_records_every_branch(monkeypatch):
+def test_parallel_fan_out_records_every_branch():
     """Branches run on separate threads — each still gets its own step and its own update."""
-    _no_patching(monkeypatch)
 
     def start(state: _S) -> dict:
         return {"docs": ["d"]}
@@ -247,9 +231,8 @@ def test_parallel_fan_out_records_every_branch(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_crash_is_recorded_and_fails_the_gate(monkeypatch):
+def test_a_crash_is_recorded_and_fails_the_gate():
     """The error path: on_chain_error still closes the step and grades the run."""
-    _no_patching(monkeypatch)
 
     def boom(state: _S) -> dict:
         raise KeyError("summary")
@@ -281,13 +264,12 @@ def test_a_crash_is_recorded_and_fails_the_gate(monkeypatch):
 
 
 @pytest.mark.integration
-def test_reducers_are_read_off_the_graph(monkeypatch):
+def test_reducers_are_read_off_the_graph():
     """`Annotated[list, operator.add]` must accumulate, not overwrite.
 
     Without the reducer the state successors are graded against is wrong: the
     second branch's write looks like it replaced the first branch's.
     """
-    _no_patching(monkeypatch)
 
     class _R(TypedDict, total=False):
         query: str
@@ -311,9 +293,8 @@ def test_reducers_are_read_off_the_graph(monkeypatch):
 
 
 @pytest.mark.integration
-def test_replay_refuses_a_trace_run_loudly(monkeypatch):
+def test_replay_refuses_a_trace_run_loudly():
     """A recorder run has no node refs. Saying nothing and exiting 0 is worse than failing."""
-    _no_patching(monkeypatch)
 
     from typer.testing import CliRunner
 
@@ -435,9 +416,8 @@ class _L(TypedDict, total=False):
 
 
 @pytest.mark.integration
-def test_llm_calls_are_counted_and_a_truncated_one_warns(monkeypatch):
+def test_llm_calls_are_counted_and_a_truncated_one_warns():
     """Usage comes off on_llm_end: neither node's update carries any."""
-    _no_patching(monkeypatch)
     short = _Scripted(text="three points", output_tokens=10, finish_reason="stop")
     cut = _Scripted(text="The first point is", output_tokens=30, finish_reason="length")
 
@@ -476,7 +456,6 @@ def test_finish_does_not_write_argus_run_id_into_the_environment(monkeypatch):
     import os
 
     monkeypatch.delenv("ARGUS_RUN_ID", raising=False)
-    _no_patching(monkeypatch)
 
     recorder = ArgusRecorder(semantic_judge=False)
     bound = recorder.attach(_build_app({"summary": "ok", "answer": "ok"}))
@@ -720,10 +699,9 @@ def _write_baseline(name: str, text: str) -> None:
 
 
 @pytest.mark.integration
-def test_the_agents_baseline_file_is_loaded_when_none_is_passed(monkeypatch):
+def test_the_agents_baseline_file_is_loaded_when_none_is_passed():
     import json
 
-    _no_patching(monkeypatch)
     assert _lost_summary("demo") == []
     _write_baseline("demo", json.dumps(_SUMMARY_BASELINE))
     assert _lost_summary("demo") == ["summarize"]
@@ -734,27 +712,24 @@ def test_the_agents_baseline_file_is_loaded_when_none_is_passed(monkeypatch):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("text", ["{not json", "[]", '{"nodes": []}'])
-def test_a_broken_baseline_file_is_ignored_with_a_warning(monkeypatch, caplog, text):
-    _no_patching(monkeypatch)
+def test_a_broken_baseline_file_is_ignored_with_a_warning(caplog, text):
     _write_baseline("demo", text)
     assert _lost_summary("demo") == []
     assert "baseline" in caplog.text
 
 
 @pytest.mark.integration
-def test_an_agent_name_that_is_not_a_plain_filename_reads_no_file(monkeypatch):
+def test_an_agent_name_that_is_not_a_plain_filename_reads_no_file():
     import json
     from pathlib import Path
 
-    _no_patching(monkeypatch)
     Path("outside.json").write_text(json.dumps(_SUMMARY_BASELINE))
     Path(".argus/baselines").mkdir(parents=True)
     assert _lost_summary("../../outside") == []
 
 
 @pytest.mark.integration
-def test_a_baseline_file_nested_too_deep_to_parse_is_ignored(monkeypatch, caplog):
-    _no_patching(monkeypatch)
+def test_a_baseline_file_nested_too_deep_to_parse_is_ignored(caplog):
     _write_baseline("demo", "[" * 200_000)
     assert _lost_summary("demo") == []
     assert "baseline" in caplog.text

@@ -29,13 +29,6 @@ class _S(TypedDict, total=False):
     answer: str
 
 
-def _no_patching(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the recorder must not wrap the engine")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 def _stub_judge(
     monkeypatch, *, passed: bool, confidence: float = 1.0, failure_kind: str = "other"
 ):
@@ -140,7 +133,6 @@ def _filter_run(monkeypatch, *, judge_passes: bool, **recorder_kw):
 @pytest.mark.integration
 def test_the_judge_is_shown_the_step_that_emptied_the_field(monkeypatch):
     """#85: judging `summarize` alone is blind — it must see `clean` empty docs."""
-    _no_patching(monkeypatch)
     record, calls = _filter_run(monkeypatch, judge_passes=True)
 
     asked = {c["node_name"]: c for c in calls}
@@ -158,7 +150,6 @@ def test_the_judge_is_shown_the_step_that_emptied_the_field(monkeypatch):
 @pytest.mark.integration
 def test_history_does_not_let_a_judge_pass_clear_the_dropper(monkeypatch):
     """The judge sees more, and still cannot flip a contextual critical to pass."""
-    _no_patching(monkeypatch)
     record, _ = _filter_run(monkeypatch, judge_passes=True)
 
     missing = [f for f in record.findings if f.type == "missing_field"]
@@ -207,7 +198,6 @@ def test_history_is_scoped_to_the_fields_the_node_touches(monkeypatch):
 @pytest.mark.integration
 def test_a_confident_judge_pass_cannot_wash_out_an_empty_update(monkeypatch):
     """The one that matters: rules ran first, and the judge does not get to undo them."""
-    _no_patching(monkeypatch)
     asked = _stub_judge(monkeypatch, passed=True, confidence=1.0)
 
     record = _run(monkeypatch, summarize_returns={}, semantic_judge=True)
@@ -226,7 +216,6 @@ def test_a_confident_judge_pass_cannot_wash_out_an_empty_update(monkeypatch):
 @pytest.mark.integration
 def test_rules_fail_the_gate_with_the_judge_off(monkeypatch):
     """Default recorder: no judge, no key, no network — the gate still fails."""
-    _no_patching(monkeypatch)
     asked = _stub_judge(monkeypatch, passed=True)
 
     # No key configured (conftest forces is_available=False), so the default
@@ -241,7 +230,6 @@ def test_rules_fail_the_gate_with_the_judge_off(monkeypatch):
 @pytest.mark.integration
 def test_judge_defaults_on_when_a_key_is_available(monkeypatch):
     """A configured key is intent enough — no second opt-in flag needed."""
-    _no_patching(monkeypatch)
     monkeypatch.setattr("argus.llm_proxy.is_available", lambda: True)
     asked = _stub_judge(monkeypatch, passed=True, confidence=1.0)
 
@@ -257,7 +245,6 @@ def test_judge_defaults_on_when_a_key_is_available(monkeypatch):
 @pytest.mark.integration
 def test_explicit_false_keeps_the_judge_off_even_with_a_key(monkeypatch):
     """The user can always opt back out."""
-    _no_patching(monkeypatch)
     monkeypatch.setattr("argus.llm_proxy.is_available", lambda: True)
     asked = _stub_judge(monkeypatch, passed=True)
 
@@ -274,7 +261,6 @@ def test_the_judge_is_not_asked_about_a_step_the_rules_cleared(monkeypatch):
     Walking every node looking for helicopters is how a healthy `intake`
     went red on one run in a hundred.
     """
-    _no_patching(monkeypatch)
     asked = _stub_judge(monkeypatch, passed=False, confidence=0.9, failure_kind="unrelated")
 
     record = _run(
@@ -293,7 +279,6 @@ def test_the_judge_is_not_asked_about_a_step_the_rules_cleared(monkeypatch):
 @pytest.mark.integration
 def test_a_confident_judge_pass_cannot_wash_out_a_contextual_miss(monkeypatch):
     """Contextual blame is applied before finalize; the deferred judge sees it and yields."""
-    _no_patching(monkeypatch)
     _stub_judge(monkeypatch, passed=True, confidence=1.0)
 
     # `summary` is never written by anyone, and `answer` reads it.
@@ -313,7 +298,6 @@ def test_a_confident_judge_pass_cannot_wash_out_a_contextual_miss(monkeypatch):
 @pytest.mark.integration
 def test_a_judge_pass_leaves_a_genuinely_clean_run_clean(monkeypatch):
     """Guards against a judge wiring that fails everything it touches."""
-    _no_patching(monkeypatch)
     _stub_judge(monkeypatch, passed=True, confidence=1.0)
 
     record = _run(
@@ -384,7 +368,6 @@ def test_a_judge_pass_does_not_erase_blame_recorded_after_it_was_queued(monkeypa
     measured on a RAG pipeline where `clean` emptied the docs and came back
     clean while the node that merely reported the emptiness was flagged.
     """
-    _no_patching(monkeypatch)
     record = _origin_and_victim_run(monkeypatch, {})  # judge passes everything
 
     by_node = {s.node_name: s for s in record.steps}
@@ -401,7 +384,6 @@ def test_a_judge_verdict_downstream_of_the_origin_is_not_a_second_failure(monkey
     the node to fix is `clean`. The verdict is kept as a warning so `argus show`
     can display it, but it does not gate.
     """
-    _no_patching(monkeypatch)
     record = _origin_and_victim_run(monkeypatch, {"summarize": (False, "contradiction")})
 
     by_node = {s.node_name: s for s in record.steps}
@@ -416,7 +398,6 @@ def test_a_judge_verdict_downstream_of_the_origin_is_not_a_second_failure(monkey
 @pytest.mark.integration
 def test_a_standalone_coherence_verdict_does_not_run_on_a_clean_step(monkeypatch):
     """Cake in, helicopters out: no rule flag, so the judge is not asked."""
-    _no_patching(monkeypatch)
     asked = _stub_judge(monkeypatch, passed=False, confidence=1.0, failure_kind="contradiction")
 
     record = _run(
@@ -433,7 +414,6 @@ def test_a_standalone_coherence_verdict_does_not_run_on_a_clean_step(monkeypatch
 @pytest.mark.integration
 def test_the_judge_is_asked_only_when_the_rules_left_a_soft_flag(monkeypatch):
     """`notes: TODO` is a warning-level placeholder. That is a review, not a gate."""
-    _no_patching(monkeypatch)
     asked = _stub_judge(monkeypatch, passed=True, confidence=1.0)
 
     record = _run(
@@ -449,7 +429,6 @@ def test_the_judge_is_asked_only_when_the_rules_left_a_soft_flag(monkeypatch):
 @pytest.mark.integration
 def test_the_judge_can_dismiss_a_soft_flag_it_contradicts(monkeypatch):
     """Rules said 'placeholder'; judge says the flag is wrong → warning gone."""
-    _no_patching(monkeypatch)
     _stub_judge(monkeypatch, passed=True, confidence=1.0)
 
     record = _run(
@@ -466,7 +445,6 @@ def test_the_judge_can_dismiss_a_soft_flag_it_contradicts(monkeypatch):
 @pytest.mark.integration
 def test_the_judge_agreeing_leaves_the_soft_flag_and_does_not_fail(monkeypatch):
     """Judge says the warning is right: flag stays, gate still passes."""
-    _no_patching(monkeypatch)
     asked = _stub_judge(monkeypatch, passed=False, confidence=0.9, failure_kind="other")
 
     record = _run(
@@ -485,7 +463,6 @@ def test_the_judge_agreeing_leaves_the_soft_flag_and_does_not_fail(monkeypatch):
 @pytest.mark.integration
 def test_the_judge_cannot_clear_a_hard_empty_update(monkeypatch):
     """Same as wash-out: `{}` is the cop's. Repeated here under the new names."""
-    _no_patching(monkeypatch)
     asked = _stub_judge(monkeypatch, passed=True, confidence=1.0)
     record = _run(monkeypatch, summarize_returns={}, semantic_judge=True)
     assert "summarize" not in asked

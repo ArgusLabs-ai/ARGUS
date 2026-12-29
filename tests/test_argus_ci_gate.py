@@ -1,7 +1,7 @@
 """CI eat-own-cooking gate: must pass under ``pytest --argus``.
 
 These tests intentionally rely on the pytest plugin's auto-instrumentation
-(no explicit ``ArgusWatcher``). They are skipped unless ``--argus`` is set so
+(no explicit ``ArgusRecorder``). They are skipped unless ``--argus`` is set so
 the default suite stays green; CI runs this file with ``--argus`` so a broken
 plugin (no attach / false positive) fails ARGUS's own pipeline.
 """
@@ -28,16 +28,6 @@ def _clean_graph() -> StateGraph:
     g.set_entry_point("inc")
     g.add_edge("inc", END)
     return g
-
-
-@pytest.fixture(autouse=True)
-def _no_engine_patching(monkeypatch: pytest.MonkeyPatch) -> None:
-    """#78: the gate records through the callback hook, never the wrap path."""
-
-    def _boom(*_a: object, **_k: object) -> None:
-        raise AssertionError("pytest --argus reached patch_graph — the wrap path is back")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
 
 
 def _require_argus(request: pytest.FixtureRequest) -> None:

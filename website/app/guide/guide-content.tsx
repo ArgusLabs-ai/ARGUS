@@ -43,11 +43,9 @@ A recording carries state, not code, so it cannot know which node reads a field 
 
 recorder = ArgusRecorder(consumers={"audience": ["write"]})
 
-Do not use ArgusWatcher for new code. It patches compile() and rebinds invoke/stream/batch; it is still supported but is not being extended.
-
 ## STEP 3 — OPTIONAL CONFIG
 
-Defaults are heuristics-first: semantic_judge is off. record_http and persist_state are on. Do not enable semantic_judge unless I already ran argus key set.
+The rules need no configuration. semantic_judge is off until a key is set with argus key set, then on by itself.
 
 Only add extra kwargs if needed (redact_keys, validators, strict=True). Do not add a large config block by default.
 
@@ -390,7 +388,7 @@ export default function GuideContent() {
         <p className="text-[15px] text-muted-foreground leading-[1.7] mb-6">
           Re-execute from a specific node using the frozen input state from a previous run.
           Test a fix without re-running the full pipeline or making upstream LLM calls.
-          Use <Code>record_http=True</Code> for fully deterministic reruns from disk.
+          External calls run live.
         </p>
 
         <div className="space-y-4 mb-8">
@@ -414,7 +412,7 @@ export default function GuideContent() {
         <h2 className="text-xl font-semibold text-foreground mb-3">Configuration Reference</h2>
         <p className="text-[15px] text-muted-foreground leading-[1.7] mb-6">
           <Code>ArgusRecorder</Code> is the path under active development — every parameter is
-          keyword-only. It deliberately takes fewer knobs than the legacy watcher: it listens to
+          keyword-only. It deliberately takes few knobs: it listens to
           callbacks instead of patching the graph, so there is no HTTP cassette and no recompile
           to configure.
         </p>
@@ -494,87 +492,6 @@ def fetch(state):
           <Code>False</Code>.
         </p>
 
-        <h3 className="text-sm font-semibold uppercase tracking-widest text-muted-foreground mb-4">ArgusWatcher (legacy)</h3>
-        <p className="text-[15px] text-muted-foreground leading-[1.7] mb-6">
-          The older wrap path: it patches <Code>compile()</Code> and rebinds the runtime methods.
-          Still supported, not being extended — the parameters below are watcher-only. Graph is the
-          only positional argument.
-        </p>
-
-        <CodeBlock title="ArgusWatcher(graph, **kwargs)">
-{`watcher = ArgusWatcher(
-    graph,                  # uncompiled StateGraph — or omit and call attach()
-
-    # --- Output control ---
-    max_field_size=50_000,  # max chars per field before truncation (default: 50k)
-    redact_keys={"token", "api_key"},  # field names to scrub from stored outputs
-    persist_state=True,     # save run records to .argus/runs/ (default: True)
-
-    # --- Detection strictness ---
-    strict=True,            # extra checks: nested error keys, rate-limit responses,
-                            # empty lists, type mismatches. recommended for CI/staging.
-
-    # --- Semantic validators ---
-    validators={
-        "summarize": lambda o: (len(o.get("summary","")) > 10, "Summary too short"),
-        "*": lambda o: ("error" not in o, "error key present"),  # runs on every node
-    },
-
-    # --- LLM investigation ---
-    investigate=True,       # LLM root-cause analysis on failures (default: True)
-                            # set to "always" for every node, False to disable
-
-    # --- Deterministic rerun ---
-    record_http=True,       # saves every outbound API call to disk. (default: True)
-                            # reruns replay from disk — zero extra cost.
-
-    # --- LLM semantic judge ---
-    semantic_judge=True,    # review soft rule flags (placeholders, refusal-like text).
-                            # on when a key is set; False keeps the gate deterministic.
-    judge_model="gpt-4o",  # tier hint: capable model. Auto-mapped to your active
-                            # provider (Claude/Gemini). "gpt-4o-mini" = cheaper tier.
-
-    # --- Latency thresholds ---
-    config=ArgusConfig(
-        node_timeout_ms=30_000,  # flag nodes that take >=95% of this (likely truncated)
-        min_expected_ms=500,     # flag LLM nodes completing faster (likely cached/stale)
-    ),
-)
-
-app = watcher.attach(graph)
-result = app.invoke(initial_state)`}
-        </CodeBlock>
-
-        <p className="text-[15px] text-muted-foreground leading-[1.7] mb-4">
-          Access <Code>watcher.run_id</Code> after the run. <Code>record_http</Code>,
-          <Code>investigate</Code>, and <Code>persist_state</Code> default to <Code>True</Code>.
-          <Code>semantic_judge</Code> turns on when a provider key is set; pass <Code>False</Code> for a fully deterministic gate.
-        </p>
-        <div
-          className="rounded-lg px-5 py-4 mb-8"
-          style={{ background: 'var(--quality-dim)', border: '1px solid color-mix(in srgb, var(--quality) 34%, transparent)' }}
-        >
-          <p className="text-[14px] leading-[1.7]">
-            <strong className="text-foreground">Use <Code>watcher.attach(graph)</Code> — one call for StateGraph or compiled apps.</strong>
-            <span className="text-muted-foreground">
-              {' '}Runs persist when the outermost <Code>invoke()</Code> / <Code>batch()</Code> / <Code>stream()</Code> returns, including cyclic graphs.
-              <Code>finalize()</Code> is an optional idempotent flush, not required.
-            </span>
-          </p>
-        </div>
-
-        <h3 className="text-sm font-semibold uppercase tracking-widest text-muted-foreground mb-4">record_http</h3>
-        <p className="text-[15px] text-muted-foreground leading-[1.7] mb-3">
-          Captures every HTTP request/response during the original run (urllib3 for{' '}
-          <Code>requests</Code>, httpcore for <Code>httpx</Code>). On rerun, serves
-          recorded responses back — same data, zero cost, fully reproducible. A session that
-          captures nothing logs a warning instead of writing a silent empty cassette.
-        </p>
-        <p className="text-[15px] text-muted-foreground leading-[1.7] mb-8">
-          <strong className="text-foreground font-medium">Enable</strong> when nodes call paid APIs and you want cheap, identical reruns.{' '}
-          <strong className="text-foreground font-medium">Skip</strong> when you want the rerun to hit the real API.
-        </p>
-
         <h3 className="text-sm font-semibold uppercase tracking-widest text-muted-foreground mb-4">semantic_judge</h3>
         <p className="text-[15px] text-muted-foreground leading-[1.7] mb-5">
           The rules fail the build. The judge reviews the <em>soft</em> flags they raised
@@ -595,7 +512,7 @@ result = app.invoke(initial_state)`}
         <h3 className="text-sm font-semibold uppercase tracking-widest text-muted-foreground mb-4 mt-8">Latency Thresholds</h3>
         <p className="text-[15px] text-muted-foreground leading-[1.7] mb-3">
           Detects timing-correlated degradation — no LLM calls, purely algorithmic.
-          Pass thresholds via <Code>ArgusConfig</Code>:
+          Pass thresholds via <Code>ArgusConfig</Code> to <Code>ArgusSession</Code>:
         </p>
         <div className="space-y-3 mb-5">
           <Row label="Near timeout" text="node_timeout_ms — flags nodes that take ≥95% of the timeout (likely truncated output)." />

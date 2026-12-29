@@ -375,7 +375,7 @@ def _resolve_source(
     # Strip a trailing ":<line>" only when the tail really is a line number.
     # Splitting on the first colon breaks "C:\...\file.py:42", and splitting
     # on the last breaks "C:\...\file.py" (no line) — both are recorded
-    # shapes, since watcher.py stores absolute paths when relpath fails
+    # shapes, since old runs stored absolute paths when relpath failed
     # across Windows drives.
     file_part = recorded
     head, _, tail = recorded.rpartition(":")

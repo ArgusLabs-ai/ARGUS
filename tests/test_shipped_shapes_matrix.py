@@ -13,8 +13,8 @@ a defect:
 * **``.batch()`` and repeat ``invoke``** — one ``attach``, many runs. Only the
   first was ever graded.
 
-Same contract as the sibling matrix: ``patch_graph`` is monkeypatched to raise,
-and every test asserts **the blamed node**, not just that something was found.
+Same contract as the sibling matrix: every test asserts **the blamed node**,
+not just that something was found.
 Roughly half assert a pipeline is **clean** — the false-positive line is the
 harder half to hold, since a CI gate that fails working pipelines is worse than
 no gate.
@@ -54,16 +54,6 @@ pytestmark = pytest.mark.integration
 
 
 # ── harness ──────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture(autouse=True)
-def _unwrapped(monkeypatch):
-    """The pivot path must never touch the graph engine."""
-
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the pivot path wraps nothing")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
 
 
 def _run(app, payload, consumers=None):

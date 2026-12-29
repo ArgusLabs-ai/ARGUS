@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -62,11 +61,3 @@ def load_checkpoint(run_id: str) -> CheckpointRecord | None:
     )
 
 
-def mark_checkpoint_resumed(run_id: str) -> None:
-    """Update the checkpoint file: set resumed=True and resumed_at=now."""
-    record = load_checkpoint(run_id)
-    if record is None:
-        return
-    record.resumed = True
-    record.resumed_at = datetime.now(timezone.utc).isoformat()
-    save_checkpoint(record)

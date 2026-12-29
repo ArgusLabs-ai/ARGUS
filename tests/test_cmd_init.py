@@ -161,16 +161,12 @@ def test_readme_and_guide_document_argus_init():
 
 @pytest.mark.unit
 def test_init_and_skill_lead_with_argus_recorder(tmp_path, monkeypatch):
-    """T10: `argus init` and the skill it writes used to wire the legacy ArgusWatcher."""
+    """T10: `argus init` and the skill it writes wire the recorder."""
     _project_root(tmp_path, monkeypatch)
     result = CliRunner().invoke(app, ["init"])
     assert "ArgusRecorder" in result.output
-    assert "ArgusWatcher" not in result.output
 
     skill = (Path(__file__).resolve().parents[1] / "src/argus/data/skills/argus-debug/SKILL.md")
     text = skill.read_text(encoding="utf-8")
-    head, _, legacy = text.partition("## Legacy: ArgusWatcher")
-    assert "from argus import ArgusRecorder" in head
-    assert "ArgusWatcher" not in head, "ArgusWatcher outside the legacy section"
-    assert legacy, "the legacy note is kept for existing projects"
-    assert "consumers=" in head
+    assert "from argus import ArgusRecorder" in text
+    assert "consumers=" in text

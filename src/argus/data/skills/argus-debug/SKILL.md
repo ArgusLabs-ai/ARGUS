@@ -87,10 +87,10 @@ the same `configurable.thread_id`. An `interrupt()` pause is `interrupted`, not
 `crashed`, and passes `argus check`.
 
 - Keep existing node signatures. `{**state, ...}` returns are fine.
-- `finalize()` is optional; `attach()` persists on the outermost graph call.
+- The run is saved when the outermost graph call returns.
 - Do not pass `semantic_judge=True` unless the user already ran `argus key set`.
 - `argus login` is optional hosted sync only — not required for local detection.
-- Defaults: `record_http` and `persist_state` are on. Only add extra kwargs
+- The defaults are enough. Only add extra kwargs
   (`redact_keys`, `validators`, `strict=True`) if needed. Do not add a large
   config block by default.
 
@@ -159,10 +159,3 @@ argus ui
 ```
 
 `argus replay <id> <node> --only` re-runs one node in isolation.
-
-## Legacy: ArgusWatcher
-
-Older projects attach with `ArgusWatcher().attach(graph)`, which wraps node
-functions. It still works; do not rewrite an existing setup unasked. New code
-uses `ArgusRecorder`. If you resume an `ArgusWatcher` run with a checkpointer,
-pass the config: `watcher.resume(run_id, app, Command(resume=...), config=cfg)`.

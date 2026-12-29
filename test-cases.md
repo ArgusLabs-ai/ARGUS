@@ -17,8 +17,7 @@ Run both matrices before and after any change to `inspector.py`,
 
 ## 2. The rules for writing a pivot test
 
-1. **Pivot path only.** Use `ArgusRecorder(...).attach(app)` and monkeypatch
-   `argus.patcher.patch_graph` to raise.
+1. Record with `ArgusRecorder(...).attach(app)`.
 2. **Every fault test names the node it blames.** "The run failed" is not
    enough: a wrong-node blame is a bug.
 3. **About half the tests should be healthy runs that must grade clean.** A

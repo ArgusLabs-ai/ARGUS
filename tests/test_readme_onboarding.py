@@ -28,8 +28,7 @@ def test_first_screen_has_the_onboarding_essentials(phrase):
         "thread_id",
         "Command(resume=",
         "interrupted",
-        "watcher.resume(",
-        "config=",
+        "config)",
     ],
 )
 def test_checkpointer_section(phrase):

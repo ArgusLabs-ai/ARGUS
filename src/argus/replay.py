@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import copy
 import importlib
 import importlib.util
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -114,12 +117,12 @@ class ReplayEngine:
 
       1. **The caller's graph** — ``replay_live(..., app=...)`` reads the node
          off a compiled graph the caller passes, and ``app_factory`` rebuilds
-         one. This is the path for trace runs (:class:`argus.recorder.ArgusRecorder`)
-         and the only one the pivot endorses: a fix in the user's code is what
-         gets exercised, and nothing is imported behind their back.
-      2. **References the run recorded about itself** — ``node_fn_refs``, captured
-         at record time by :class:`argus.watcher.ArgusWatcher`. Legacy wrap-path
-         runs keep working from these.
+         one. This is the path for every run :class:`argus.recorder.ArgusRecorder`
+         records: a fix in the user's code is what gets exercised, and nothing
+         is imported behind their back.
+      2. **References in the run file** — ``node_fn_refs``. Nothing records them
+         any more; run files saved before the wrap path was removed (#83), and
+         those ``argus locate`` filled in, keep working from them.
 
     What is deliberately gone is a third: replay used to *manufacture* the
     references it lacked, scanning the project (with an LLM) to guess where each
@@ -279,6 +282,7 @@ class ReplayEngine:
         state_type: type | None = None,
         patch: dict[str, Any] | None = None,
         create_missing: bool = False,
+        live_http: bool = False,
     ) -> str:
         """Replay a run starting from from_node.
 
@@ -291,41 +295,34 @@ class ReplayEngine:
                 before replaying (see :mod:`argus.state_patch`).  Upstream
                 nodes stay frozen, so only the resumed trajectory changes.
             create_missing: allow the patch to create keys that do not exist
+            live_http: required for a run saved with recorded HTTP responses.
+                Those used to answer its calls; now the calls are really made.
 
         Returns:
             new run-id of the replay run
         """
         record = load_run(run_id)
-        rows = _rows(record)
         row = _row(record, from_node)
+        if not live_http and _has_recorded_http(record.run_id):
+            raise ValueError(
+                f"Run '{record.run_id}' was saved with recorded HTTP responses, which ARGUS no "
+                f"longer plays back. Replaying it makes the calls for real, so an email is sent "
+                "or a card charged again. If that is fine, run `argus replay` with --live-http."
+            )
 
-        # Freeze what already passed: the rows before from_node keep the output
-        # they returned last time, so from_node is handed the state it really saw.
-        frozen_map: dict[str, list[Any]] = defaultdict(list)
-        for r in rows:
-            if r.node == from_node:
-                break
-            if r.update is not None:
-                frozen_map[r.node].append(r.update)
-
-        # apply the optional patch to the raw recorded state, then deserialize
-        raw_state = self._patch_input(row.input_state, patch, create_missing, from_node)
-        state = safe_deserialize(raw_state, state_type)
-
-        # A run that recorded its own function references (the watcher path)
-        # replays from them. A trace did not, and replay does not go looking:
-        # the code has to come from the caller (#79).
+        # A run file that names its own functions (saved before the wrap path
+        # was removed, or filled in by `argus locate`) replays from them. A trace
+        # does not, and replay does not go looking: the code has to come from
+        # the caller (#79).
         if record.node_fn_refs:
-            return self._replay_direct(record, from_node, state, frozen_map, patch)
+            raw_state = self._patch_input(row.input_state, patch, create_missing, from_node)
+            return self._replay_direct(
+                record, from_node, safe_deserialize(raw_state, state_type), patch
+            )
 
         if app_factory is not None:
             return self._replay_with_factory(
-                record,
-                from_node,
-                state,
-                frozen_map,
-                app_factory,
-                patch,
+                record, from_node, app_factory, state_type, patch, create_missing
             )
 
         raise ValueError(
@@ -339,7 +336,6 @@ class ReplayEngine:
         record: RunRecord,
         from_node: str,
         state: Any,
-        frozen_map: dict[str, list[Any]],
         patch: dict[str, Any] | None = None,
     ) -> str:
         """Replay by importing node functions directly — no factory needed."""
@@ -371,7 +367,6 @@ class ReplayEngine:
         session.parent_run_id = record.run_id
         session.replay_from_step = from_node
         session.state_patch = patch or None
-        session.frozen_outputs = dict(frozen_map)
         session.node_fn_refs = record.node_fn_refs
 
         # Store original function refs for inspector type-hint analysis
@@ -383,51 +378,25 @@ class ReplayEngine:
         # the next node — mimicking what LangGraph's reducer does.
         wrapped = {name: session.wrap(name, fn) for name, fn in node_fns.items()}
 
-        # Load recorded HTTP interactions for deterministic replay
-        http_interactions = None
-        try:
-            from argus.http_recorder import load_http_interactions
-
-            http_interactions = load_http_interactions(record.run_id)
-        except Exception:
-            pass
-
-        http_ctx = None
-        if http_interactions:
+        for node_name in execution_order:
+            fn = wrapped.get(node_name)
+            if fn is None:
+                raise ValueError(
+                    f"Node '{node_name}' has no stored function reference. "
+                    f"Available: {list(record.node_fn_refs.keys())}"
+                )
             try:
-                from argus.http_recorder import playback_http
-
-                http_ctx = playback_http(http_interactions)
-                http_ctx.__enter__()
+                partial = fn(state)
             except Exception:
-                pass
-
-        try:
-            for node_name in execution_order:
-                fn = wrapped.get(node_name)
-                if fn is None:
-                    raise ValueError(
-                        f"Node '{node_name}' has no stored function reference. "
-                        f"Available: {list(record.node_fn_refs.keys())}"
-                    )
-                try:
-                    partial = fn(state)
-                except Exception:
-                    # The pipeline itself raised. The session has recorded the
-                    # crash as this replay's run, which is the answer the
-                    # rerun was asked for, so return it rather than failing
-                    # the job with a bare exception message ("'amount_usd'").
-                    break
-                if isinstance(partial, dict) and isinstance(state, dict):
-                    state = _smart_merge(state, partial)
-                else:
-                    state = partial
-        finally:
-            if http_ctx is not None:
-                try:
-                    http_ctx.__exit__(None, None, None)
-                except Exception:
-                    pass
+                # The pipeline itself raised. The session has recorded the
+                # crash as this replay's run, which is the answer the
+                # rerun was asked for, so return it rather than failing
+                # the job with a bare exception message ("'amount_usd'").
+                break
+            if isinstance(partial, dict) and isinstance(state, dict):
+                state = _smart_merge(state, partial)
+            else:
+                state = partial
 
         session.finalize()
         return session.run_id
@@ -436,13 +405,18 @@ class ReplayEngine:
         self,
         record: RunRecord,
         from_node: str,
-        state: Any,
-        frozen_map: dict[str, list[Any]],
         app_factory: Callable[[], Any],
+        state_type: type | None = None,
         patch: dict[str, Any] | None = None,
+        create_missing: bool = False,
     ) -> str:
-        """Replay using a factory function (legacy fallback)."""
-        from argus.watcher import ArgusWatcher
+        """Rerun the tail on the caller's graph, recorded like any other run.
+
+        Nothing is wrapped: a copy of the builder starts at ``from_node``
+        instead of START, and ``ArgusRecorder`` records it. What ran earlier is
+        not executed again; its writes are already in the state it starts with.
+        """
+        from argus.recorder import ArgusRecorder
 
         try:
             graph = app_factory()
@@ -463,47 +437,282 @@ class ReplayEngine:
             raise ValueError(
                 "app_factory returned a dict instead of a StateGraph. "
                 "This usually means the factory runs the graph and returns "
-                "its result. The factory should return the StateGraph BEFORE "
-                "calling .compile() or .invoke().\n\n"
+                "its result. The factory should return the graph itself.\n\n"
                 "  def build_graph():\n"
                 "      graph = StateGraph(MyState)\n"
                 "      graph.add_node(...)\n"
-                "      return graph  # not graph.compile().invoke()\n\n"
+                "      return graph  # or graph.compile(), not .invoke()\n\n"
                 "Set the correct factory via argus ui --app module:fn or in "
                 "the dashboard settings."
             )
 
-        # Unwrap compiled graphs: `.builder` on langgraph 0.2+, `.graph` on older releases
-        if hasattr(graph, "invoke"):
-            builder = getattr(graph, "builder", None)
-            graph = builder if builder is not None else getattr(graph, "graph", graph)
-
-        if hasattr(graph, "nodes") and not hasattr(graph, "invoke"):
-            watcher = ArgusWatcher(max_field_size=self._max_field_size, investigate=True)
-            watcher.watch(graph)
-            if watcher._session is not None:
-                watcher._session.parent_run_id = record.run_id
-                watcher._session.replay_from_step = from_node
-                watcher._session.state_patch = patch or None
-                watcher._session.frozen_outputs = dict(frozen_map)
-            new_run_id = watcher.run_id
-            app = graph.compile()
-        else:
+        # A compiled graph (or an attached recorder's binding) keeps it on `.builder`.
+        builder = getattr(graph, "builder", graph)
+        if not hasattr(builder, "waiting_edges") or not hasattr(builder, "compile"):
             raise ValueError(
                 "app_factory must return a LangGraph StateGraph or CompiledGraph. "
                 "Got: " + type(graph).__name__
             )
 
+        raw_input = _row(record, from_node).input_state
+        patched = self._patch_input(raw_input, patch, create_missing, from_node)
+        start = _tail_start(record, from_node, builder)
+        if patch:
+            if from_node not in builder.nodes:
+                raise ValueError(
+                    f"'{from_node}' runs inside a subgraph, which is rerun as a whole, so "
+                    f"its input cannot be patched. Replay without the patch."
+                )
+            # The patched node reads its own input; later nodes read the state.
+            start.entries[0] = (from_node, patched)
+            for key in raw_input.keys() - patched.keys():
+                start.state.pop(key, None)
+            for key, value in patched.items():
+                if key not in raw_input or raw_input[key] != value:
+                    start.state[key] = value
+
+        sends: list[Any] = []
+        tail = _tail_builder(builder, start, sends).compile(store=getattr(graph, "store", None))
+        _seed_joins(tail, start.joins)
+        from langgraph.types import Send
+
+        for name, raw in start.entries:
+            # `Send` skips the node's input mapper (None for a TypedDict state).
+            mapper = getattr(tail.nodes[name], "mapper", None)
+            value = safe_deserialize(raw, state_type)
+            if mapper is not None and isinstance(value, dict):
+                value = mapper(value)
+            sends.append(Send(name, value))
+
+        class _ReplayRecorder(ArgusRecorder):
+            def _new_session(self) -> Any:
+                session = super()._new_session()
+                session.parent_run_id = record.run_id
+                session.replay_from_step = from_node
+                session.state_patch = patch or None
+                return session
+
+        # No baseline: it describes whole runs, and this is the end of one.
+        recorder = _ReplayRecorder(
+            max_field_size=self._max_field_size,
+            semantic_judge=False,
+            baseline={},
+            agent=record.agent,
+        )
+        app = recorder.attach(tail)
+        # The conditional entry is ours, not a step of the user's graph.
+        recorder._subgraphs.add("__start__")
         try:
-            app.invoke(state)
+            state = safe_deserialize(start.state, None)
+            if _has_async_nodes(tail):  # `invoke` cannot run an `async def` node
+                asyncio.run(app.ainvoke(state))
+            else:
+                app.invoke(state)
         except Exception:
-            if not _crashed(watcher._session if watcher is not None else None):
+            if not _crashed(recorder.session):
                 raise
+        if not recorder.run_ids:
+            raise RuntimeError(f"The replay from '{from_node}' ran but its run was not saved.")
+        return recorder.run_ids[-1]
 
-        if watcher is not None:
-            watcher.finalize()
 
-        return new_run_id
+def _has_recorded_http(run_id: str) -> bool:
+    """Whether an old version saved HTTP responses beside this run."""
+    from argus.storage import _candidate_runs_dirs
+
+    return any((d / f"{run_id}.http.json").exists() for d in _candidate_runs_dirs())
+
+
+def _has_async_nodes(app: Any) -> bool:
+    from argus.recorder import _async_node_names
+
+    graphs = [app, *(sub for _, sub in app.get_subgraphs(recurse=True))]
+    return any(_async_node_names(g) for g in graphs)
+
+
+@dataclass
+class _TailStart:
+    """Where a rerun of the end of a graph begins."""
+
+    state: dict[str, Any]  # what the steps that are not rerun left behind
+    entries: list[tuple[str, dict[str, Any]]]  # (node, its input); from_node first
+    # (sources, target) of a join -> the sources it had already heard from
+    joins: dict[tuple[tuple[str, ...], str], set[str]]
+
+
+def _tail_start(record: RunRecord, from_node: str, builder: Any) -> _TailStart:
+    """Read off the run what to start with, and beside what, at ``from_node``.
+
+    Steps that ran in parallel with ``from_node`` start again with it: the node
+    that joins them waits for all of them.
+    """
+    nodes = set(builder.nodes)
+    # A graph with a conditional entry records `__start__` as a step.
+    rows = [r for r in _rows(record) if r.node != "__start__"]
+    steps = {e.step_index: e.superstep or "" for e in record.steps if e.status != "skipped"}
+
+    def outer(row: LedgerRow) -> str:
+        """The top-level node a row belongs to: itself, or the subgraph it ran in.
+        Not in ``nodes`` when the app given no longer has it."""
+        if row.node in nodes:
+            return row.node
+        return steps.get(row.step_index, "").split(":", 1)[0]
+
+    def group(row: LedgerRow) -> str:
+        """Equal for rows of one superstep, and for all rows of one subgraph call."""
+        step = steps.get(row.step_index, "")
+        return step.split("|")[0].split("#")[0] if row.node not in nodes else step
+
+    # The recorded map misses edges LangGraph cannot draw (behind an unannotated
+    # `Command`), so the builder's own edges and the routes taken are added.
+    links: dict[str, set[str]] = defaultdict(set)
+    for source, targets in record.graph_edge_map.items():
+        links[source].update(targets)
+    for source, target in builder.edges:
+        links[source].add(target)
+    for sources, target in builder.waiting_edges:
+        for source in sources:
+            links[source].add(target)
+    for row in rows:
+        links[row.node].update(row.goto)
+        if row.node not in nodes:
+            links[outer(row)].add(row.node)
+            links[row.node].add(outer(row))
+
+    def reaches(source: str, stop: set[str] | frozenset[str] = frozenset()) -> set[str]:
+        """Nodes that can run after ``source``; paths end at a node in ``stop``."""
+        seen: set[str] = set()
+        todo = [source]
+        while todo:
+            for nxt in links.get(todo.pop(), ()):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    if nxt not in stop:
+                        todo.append(nxt)
+        return seen
+
+    at = next((i for i, r in enumerate(rows) if r.node == from_node), None)
+    if at is None or outer(rows[at]) not in nodes:
+        raise ValueError(
+            f"The app given has no node '{from_node}'. Its nodes are: {sorted(nodes)}"
+        )
+    where = group(rows[at])
+    together = [i for i, r in enumerate(rows) if i == at or (where and group(r) == where)]
+    cut = min(together)
+    # A subgraph's rows do not say which superstep it ran in. One that ended just
+    # before this one, and does not lead to it, ran beside it.
+    while (
+        cut
+        and rows[cut - 1].node not in nodes
+        and outer(rows[cut - 1]) in nodes
+        and from_node not in reaches(rows[cut - 1].node)
+    ):
+        cut -= 1
+        together.append(cut)
+
+    state = dict(rows[cut - 1].state_after if cut else record.initial_state)
+    names = [rows[i].node for i in together]
+    own_input = rows[at].input_state
+    plain = from_node in nodes and names.count(from_node) == 1
+    if plain and own_input.keys() <= set(builder.channels):
+        # What the node really read beats the notebook's fold, which cannot run
+        # a custom reducer. Not for a `Send` worker: its input is not the state.
+        # ponytail: a lone worker whose payload keys are all state keys still
+        # passes for a plain node; record the dispatch if that ever matters.
+        state.update(own_input)
+
+    entries: list[tuple[str, dict[str, Any]]] = []
+    covered: set[str] = set()
+
+    def enter(row: LedgerRow) -> None:
+        name = outer(row)
+        if name not in nodes:
+            return  # renamed or removed since the run
+        covered.update({row.node, name}, reaches(row.node))
+        if row.node in nodes:
+            entries.append((name, row.input_state))
+        elif all(name != n for n, _ in entries):
+            entries.append((name, state))  # a subgraph starts over, from the state
+
+    for i in [at, *(i for i in together if i != at)]:
+        enter(rows[i])
+    # Anything that ran later and cannot be reached from here was on a parallel
+    # branch: start it too, or whatever joins the branches never runs.
+    for row in rows[cut:]:
+        if row.node not in covered and outer(row) not in covered:
+            enter(row)
+
+    # A node that follows a finished one and has no row is new in this app (a
+    # renamed sibling), or the run stopped before it. Unless it leads into, or
+    # follows, a node that starts anyway, it starts too.
+    # ponytail: plain edges only; a new node behind a router is not started,
+    # since nothing recorded says whether the router would have picked it.
+    done = {outer(r) for r in rows[:cut]} - {n for n, _ in entries}
+    ran = {outer(r) for r in rows}
+    for source, target in sorted(builder.edges):
+        if source not in done | {"__start__"} or target in ran or target not in nodes:
+            continue
+        started = {n for n, _ in entries}
+        ahead = reaches(target, done) | {target}
+        if not started & ahead and all(target not in reaches(n, done) for n in started):
+            entries.append((target, state))
+
+    # What each join had heard when the rerun starts. Firing empties it, so in a
+    # loop only the current pass counts. A subgraph reports once, at its last row.
+    joins: dict[tuple[tuple[str, ...], str], set[str]] = {}
+    last = {group(r) or str(i): i for i, r in enumerate(rows[:cut]) if r.node not in nodes}
+    for sources, target in builder.waiting_edges:
+        heard: set[str] = set()
+        for i, row in enumerate(rows[:cut]):
+            if row.node not in nodes and last[group(row) or str(i)] != i:
+                continue
+            if outer(row) in sources:
+                heard.add(outer(row))
+            if heard == set(sources):
+                heard = set()
+        joins[sources, target] = heard - {n for n, _ in entries}
+    return _TailStart(state, entries, joins)
+
+
+def _tail_builder(builder: Any, start: _TailStart, sends: list[Any]) -> Any:
+    """A copy of ``builder`` whose START goes to ``sends``. The original, and
+    every node in it, is left as it was."""
+    from langgraph.graph import START
+
+    class _AnyKey(dict):  # type: ignore[type-arg]
+        """Input schema: every key the graph has, private ones included."""
+
+    tail = copy.copy(builder)
+    tail.compiled = False
+    tail.nodes = dict(builder.nodes)
+    tail.channels = dict(builder.channels)
+    tail.edges = {e for e in builder.edges if e[0] != START}
+    tail.branches = defaultdict(dict)
+    tail.branches.update({k: dict(v) for k, v in builder.branches.items() if k != START})
+    tail.schemas = {**builder.schemas, _AnyKey: dict(builder.channels)}
+    tail.input_schema = _AnyKey
+    tail.add_conditional_edges(START, lambda _state: sends, sorted({n for n, _ in start.entries}))
+    return tail
+
+
+def _seed_joins(tail: Any, joins: dict[tuple[tuple[str, ...], str], set[str]]) -> None:
+    """Tell each join about the branches that finished before the rerun starts.
+
+    They will not report again on this pass. The join itself is left whole: in a
+    loop it has to wait for every branch the next time round.
+    """
+    from langgraph.graph import START
+    from langgraph.pregel._write import ChannelWrite, ChannelWriteEntry
+
+    for (sources, target), heard in joins.items():
+        # The channel name is LangGraph's own (`CompiledStateGraph.attach_edge`).
+        channel = f"join:{'+'.join(sources)}:{target}"
+        if channel not in tail.channels:
+            raise RuntimeError(f"Cannot replay: this LangGraph has no channel '{channel}'.")
+        if heard:
+            tail.nodes[START].writers.append(
+                ChannelWrite([ChannelWriteEntry(channel, s) for s in sorted(heard)])
+            )
 
 
 def _strip_line_number(path: str) -> str:

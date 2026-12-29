@@ -1,7 +1,7 @@
 """End-to-end tests for async LLM judge with real LangGraph pipelines.
 
 These tests build actual LangGraph StateGraphs, inject various failure
-modes, run them through ArgusWatcher, and verify detection works correctly
+modes, run them through ArgusRecorder, and verify detection works correctly
 with the deferred (background-thread) LLM judge.
 """
 from __future__ import annotations
@@ -13,8 +13,8 @@ from typing import TypedDict
 import pytest
 from langgraph.graph import END, StateGraph
 
+from argus.recorder import ArgusRecorder
 from argus.storage import load_run
-from argus.watcher import ArgusWatcher
 
 
 class PipelineState(TypedDict, total=False):
@@ -79,7 +79,7 @@ def _mock_llm_fail(**kwargs):
 
 
 def _build_and_run(nodes: dict, input_state: dict | None = None):
-    """Build a linear graph, run it through ArgusWatcher, return (watcher, events, record)."""
+    """Build a linear graph, run it through ArgusRecorder, return (recorder, events, record)."""
     g = StateGraph(PipelineState)
     names = list(nodes.keys())
     for name, fn in nodes.items():
@@ -89,15 +89,14 @@ def _build_and_run(nodes: dict, input_state: dict | None = None):
         g.add_edge(names[i], names[i + 1])
     g.add_edge(names[-1], END)
 
-    watcher = ArgusWatcher(g, semantic_judge=True)
-    app = g.compile()
+    recorder = ArgusRecorder(semantic_judge=True)
+    app = recorder.attach(g.compile())
     app.invoke(input_state or {"query": "What is ARGUS?"})
-    watcher.finalize()
 
-    events = watcher._session._events
-    run_id = watcher._session.run_id
+    events = recorder.session._events
+    run_id = recorder.session.run_id
     record = load_run(run_id)
-    return watcher, events, record
+    return recorder, events, record
 
 
 @pytest.fixture(autouse=True)
@@ -180,15 +179,14 @@ class TestAsyncJudgeE2E:
         g.add_edge("generate", "score")
         g.add_edge("score", END)
 
-        watcher = ArgusWatcher(g, semantic_judge=True)
-        app = g.compile()
+        recorder = ArgusRecorder(semantic_judge=True)
+        app = recorder.attach(g.compile())
         try:
             app.invoke({"query": "test"})
         except Exception:
             pass
-        watcher.finalize()
 
-        events = watcher._session._events
+        events = recorder.session._events
         gen_event = next(e for e in events if e.node_name == "generate")
         assert gen_event.status == "crashed"
         assert "boom" in gen_event.exception
@@ -355,13 +353,12 @@ class TestAsyncJudgeFiveNodePipeline:
         g.add_edge("summarize", "output")
         g.add_edge("output", END)
 
-        watcher = ArgusWatcher(g, semantic_judge=True)
-        app = g.compile()
+        recorder = ArgusRecorder(semantic_judge=True)
+        app = recorder.attach(g.compile())
         app.invoke({"query": "test"})
-        watcher.finalize()
 
-        events = watcher._session._events
-        run_id = watcher._session.run_id
+        events = recorder.session._events
+        run_id = recorder.session.run_id
         record = load_run(run_id)
 
         assert record is not None
@@ -394,13 +391,12 @@ class TestAsyncJudgeFiveNodePipeline:
             g.add_edge(a, b)
         g.add_edge("n5", END)
 
-        watcher = ArgusWatcher(g, semantic_judge=True)
-        app = g.compile()
+        recorder = ArgusRecorder(semantic_judge=True)
+        app = recorder.attach(g.compile())
         app.invoke({"query": "test"})
-        watcher.finalize()
 
-        events = watcher._session._events
-        run_id = watcher._session.run_id
+        events = recorder.session._events
+        run_id = recorder.session.run_id
         record = load_run(run_id)
 
         assert record.overall_status == "clean"

@@ -31,13 +31,6 @@ class _S(TypedDict, total=False):
     answer: str
 
 
-def _no_patching(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the recorder must not wrap the engine")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 def _run(a_writes_b: bool, drop_at_c: bool = False):
     def a(state: _S) -> dict:
         return {"b": "ok"} if a_writes_b else {"noise_a": "unrelated"}
@@ -67,8 +60,7 @@ def _run(a_writes_b: bool, drop_at_c: bool = False):
 
 
 @pytest.mark.integration
-def test_field_written_by_a_and_read_by_d_is_clean(monkeypatch):
-    _no_patching(monkeypatch)
+def test_field_written_by_a_and_read_by_d_is_clean():
 
     record = _run(a_writes_b=True)
     verdict = evaluate_run(record)
@@ -79,8 +71,7 @@ def test_field_written_by_a_and_read_by_d_is_clean(monkeypatch):
 
 
 @pytest.mark.integration
-def test_field_never_written_blames_a_not_c_or_d(monkeypatch):
-    _no_patching(monkeypatch)
+def test_field_never_written_blames_a_not_c_or_d():
 
     record = _run(a_writes_b=False)
     verdict = evaluate_run(record)
@@ -100,9 +91,8 @@ def test_field_never_written_blames_a_not_c_or_d(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_field_dropped_midway_blames_the_dropper(monkeypatch):
+def test_a_field_dropped_midway_blames_the_dropper():
     """A wrote it, C threw it away — same rule, different origin."""
-    _no_patching(monkeypatch)
 
     record = _run(a_writes_b=True, drop_at_c=True)
     verdict = evaluate_run(record)
@@ -113,9 +103,8 @@ def test_a_field_dropped_midway_blames_the_dropper(monkeypatch):
 
 
 @pytest.mark.unit
-def test_no_consumers_declared_means_no_contextual_findings(monkeypatch):
+def test_no_consumers_declared_means_no_contextual_findings():
     """Without a declared reader the layer stays silent — it never guesses."""
-    _no_patching(monkeypatch)
 
     def a(state: _S) -> dict:
         return {"noise_a": "unrelated"}
@@ -137,14 +126,13 @@ def test_no_consumers_declared_means_no_contextual_findings(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_field_emptied_not_nulled_is_still_a_drop(monkeypatch):
+def test_a_field_emptied_not_nulled_is_still_a_drop():
     """`{"docs": []}` is the commonest real drop: a filter that removed everything.
 
     The old wrap path caught this via the successor's type hints. A trace has no
     type hints, so the declared consumer map has to carry it — and `_lacks` has
     to agree with the inspector on what "empty" means.
     """
-    _no_patching(monkeypatch)
 
     def search(state: _S) -> dict:
         return {"b": "found something"}
@@ -173,13 +161,12 @@ def test_a_field_emptied_not_nulled_is_still_a_drop(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_field_filled_in_the_middle_is_clean(monkeypatch):
+def test_a_field_filled_in_the_middle_is_clean():
     """Progressive fill: A has no `b` yet, B writes it, D reads it.
 
     Walking forward from step 0 and stopping at the first row that lacks `b`
     blames A for not having done B's job. Blame is anchored at the reader.
     """
-    _no_patching(monkeypatch)
 
     g = StateGraph(_S)
     g.add_node("A", lambda s: {"seed": "ready"})  # no `b` yet — normal
@@ -202,9 +189,8 @@ def test_a_field_filled_in_the_middle_is_clean(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_reader_that_writes_the_field_itself_is_clean(monkeypatch):
+def test_a_reader_that_writes_the_field_itself_is_clean():
     """An accumulator reads and produces the same field. Nothing is missing."""
-    _no_patching(monkeypatch)
 
     g = StateGraph(_S)
     g.add_node("A", lambda s: {"noise_a": "setup"})
@@ -222,9 +208,8 @@ def test_a_reader_that_writes_the_field_itself_is_clean(monkeypatch):
 
 
 @pytest.mark.integration
-def test_parallel_branch_writes_the_field_before_the_join_reads_it(monkeypatch):
+def test_parallel_branch_writes_the_field_before_the_join_reads_it():
     """Only one branch produces `b`; the join consumes it. Siblings are not at fault."""
-    _no_patching(monkeypatch)
 
     g = StateGraph(_S)
     g.add_node("start", lambda s: {"noise_a": "go"})
@@ -247,9 +232,8 @@ def test_parallel_branch_writes_the_field_before_the_join_reads_it(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_field_supplied_by_the_caller_is_not_missing(monkeypatch):
+def test_a_field_supplied_by_the_caller_is_not_missing():
     """`seed` comes in with invoke() and no node writes it. That is not a drop."""
-    _no_patching(monkeypatch)
 
     g = StateGraph(_S)
     g.add_node("A", lambda s: {"noise_a": "untouched"})
@@ -267,14 +251,13 @@ def test_a_field_supplied_by_the_caller_is_not_missing(monkeypatch):
 
 
 @pytest.mark.integration
-def test_a_reader_on_an_untaken_branch_never_read_anything(monkeypatch):
+def test_a_reader_on_an_untaken_branch_never_read_anything():
     """`right` is declared a reader but its branch never ran — nobody read `b`.
 
     The live ledger was always quiet here; the reloaded one was not. Skipped
     steps are synthesized at finalize, so only the re-score path saw a node that
     never executed sitting in the notebook looking like a reader.
     """
-    _no_patching(monkeypatch)
 
     class _R(TypedDict, total=False):
         seed: str
@@ -342,13 +325,12 @@ def _email_app(compliance):
 
 
 @pytest.mark.integration
-def test_nested_field_emptied_blames_the_writer(monkeypatch):
+def test_nested_field_emptied_blames_the_writer():
     """E6: `email.body` blanked inside a still-non-empty `email` dict.
 
     Top-level `consumers={"email": [...]}` stays quiet — the dict is present.
     Declaring the leaf path blames the node that wiped it.
     """
-    _no_patching(monkeypatch)
 
     def compliance_check(state: _EmailState) -> dict:
         return {
@@ -375,8 +357,7 @@ def test_nested_field_emptied_blames_the_writer(monkeypatch):
 
 
 @pytest.mark.integration
-def test_nested_field_present_is_clean(monkeypatch):
-    _no_patching(monkeypatch)
+def test_nested_field_present_is_clean():
 
     def compliance_check(state: _EmailState) -> dict:
         return {"compliance": {"ok": True}}
@@ -390,9 +371,8 @@ def test_nested_field_present_is_clean(monkeypatch):
 
 
 @pytest.mark.integration
-def test_nested_sibling_change_keeps_body_clean(monkeypatch):
+def test_nested_sibling_change_keeps_body_clean():
     """A node that only rewrites `email.subject` must not trip `email.body`."""
-    _no_patching(monkeypatch)
 
     def compliance_check(state: _EmailState) -> dict:
         return {
@@ -412,9 +392,8 @@ def test_nested_sibling_change_keeps_body_clean(monkeypatch):
 
 
 @pytest.mark.integration
-def test_top_level_declaration_still_ignores_blanked_nested_leaf(monkeypatch):
+def test_top_level_declaration_still_ignores_blanked_nested_leaf():
     """Top-level `email` stays exactly as today: a non-empty dict is not empty."""
-    _no_patching(monkeypatch)
 
     def compliance_check(state: _EmailState) -> dict:
         return {
@@ -467,10 +446,9 @@ def _supervisor_app(skip_payment: bool):
 
 
 @pytest.mark.parametrize("skip_payment", [False, True])
-def test_contextual_blame_on_a_router_only_node_is_kept(monkeypatch, skip_payment):
+def test_contextual_blame_on_a_router_only_node_is_kept(skip_payment):
     """A `Command(goto=...)` supervisor returns no update, so its step has no
     inspection. Blame landing there used to be dropped and the run graded clean."""
-    _no_patching(monkeypatch)
     rec = ArgusRecorder(consumers={"payment": ["summarise"]}, semantic_judge=False)
     rec.attach(_supervisor_app(skip_payment)).invoke({"request": "SFO-BER"})
     verdict = evaluate_run(load_run(rec.session.run_id))
@@ -494,10 +472,9 @@ class _Inner(TypedDict, total=False):
     clauses: list
 
 
-def test_a_barren_subgraph_is_not_also_pinned_on_the_first_step(monkeypatch):
+def test_a_barren_subgraph_is_not_also_pinned_on_the_first_step():
     """S5: the subgraph wrote only its scratch key. `subgraph_no_contribution`
     already names it; "no step wrote `clauses`" must not also blame `ingest`."""
-    _no_patching(monkeypatch)
     inner = StateGraph(_Inner)
     inner.add_node("split", lambda s: {"sections": s["text"].split(".")})
     inner.add_node("classify", lambda s: {"sections": [x.upper() for x in s["sections"]]})

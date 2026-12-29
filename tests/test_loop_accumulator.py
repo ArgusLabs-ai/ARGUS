@@ -30,14 +30,6 @@ from langgraph.graph.message import add_messages  # noqa: E402
 pytestmark = pytest.mark.integration
 
 
-@pytest.fixture(autouse=True)
-def _unwrapped(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the pivot path wraps nothing")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 def _grade(app, payload):
     recorder = ArgusRecorder(semantic_judge=False)
     recorder.attach(app).invoke(payload)

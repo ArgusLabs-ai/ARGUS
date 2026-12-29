@@ -39,14 +39,6 @@ _POLICY = (
 _SQL_REFUSAL = "I'm unable to answer questions about company revenue."
 
 
-@pytest.fixture(autouse=True)
-def _unwrapped(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the pivot path wraps nothing")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 class _ToolCallingFake(FakeMessagesListChatModel):
     def bind_tools(self, tools: Any, **kwargs: Any) -> Any:
         return self

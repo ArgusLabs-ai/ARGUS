@@ -37,14 +37,6 @@ from langchain_core.tools import tool  # noqa: E402
 from langgraph.graph import END, START, StateGraph  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _unwrapped(monkeypatch):
-    def _boom(*a, **k):
-        raise AssertionError("patch_graph was called — the pivot path wraps nothing")
-
-    monkeypatch.setattr("argus.patcher.patch_graph", _boom)
-
-
 def _sev(result, field: str) -> str | None:
     for tf in result:
         if tf.field_name == field:

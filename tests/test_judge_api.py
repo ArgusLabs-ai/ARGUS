@@ -1430,21 +1430,6 @@ def test_exception_in_a_judge_produces_no_score_row_and_stays_critical():
     assert _only(record).validator_results[0].severity == "critical"
 
 
-@pytest.mark.unit
-def test_a_session_that_begins_a_new_run_does_not_carry_scores_over():
-    session = ArgusSession(validators={"a": lambda output: 0.9})
-    session.set_node_names(["a"])
-    session.wrap("a", lambda s: {**s, "x": 1})({})
-    session.finalize()
-    first = load_run(session.run_id)
-    session.begin_new_run()
-    session.wrap("a", lambda s: {**s, "x": 2})({})
-    session.finalize()
-    second = load_run(session.run_id)
-    assert first.run_id != second.run_id
-    assert len(first.judge_scores) == 1 and len(second.judge_scores) == 1
-
-
 # ── persistence ──────────────────────────────────────────────────────────────
 
 
@@ -1764,14 +1749,7 @@ def test_diff_escapes_validator_names():
     assert "[/x]" in result.output
 
 
-# ── threading: watcher, new_session, recorder ────────────────────────────────
-
-
-@pytest.mark.unit
-def test_watcher_accepts_expected():
-    from argus.watcher import ArgusWatcher
-
-    assert ArgusWatcher(validators={}, expected={"*": 1})._expected == {"*": 1}
+# ── threading: new_session, recorder ────────────────────────────────
 
 
 @pytest.mark.unit
@@ -1856,49 +1834,6 @@ def test_recorder_path_binds_expected_and_honors_the_floor():
     assert strict.judge_scores[0].severity == "warning"
     assert [f.type for f in strict.findings] == ["low_judge_score"]
     assert strict.overall_status == "clean"
-
-
-@pytest.mark.integration
-def test_watcher_path_binds_expected_honors_the_config_floor_and_resets_per_invoke():
-    """ArgusWatcher reuses one session across invokes: scores must not leak between runs."""
-    pytest.importorskip("langgraph")
-    from typing import TypedDict
-
-    from langgraph.graph import END, StateGraph
-
-    from argus import ArgusWatcher
-
-    class S(TypedDict, total=False):
-        total: int
-
-    def calc(state: S) -> dict:
-        return {"total": 139}
-
-    def judge(output, expected):
-        return {"score": 0.85, "label": "close", "explanation": f"{output['total']} vs {expected}"}
-
-    g = StateGraph(S)
-    g.add_node("calc", calc)
-    g.set_entry_point("calc")
-    g.add_edge("calc", END)
-    watcher = ArgusWatcher(
-        validators={"calc": judge},
-        expected={"calc": 142},
-        config=ArgusConfig(judge_score_floor=0.9),
-    )
-    app = watcher.attach(g)
-
-    app.invoke({})
-    first = load_run(watcher.run_id)
-    app.invoke({})
-    second = load_run(watcher.run_id)
-
-    assert first.run_id != second.run_id
-    for record in (first, second):
-        (js,) = record.judge_scores
-        assert js.explanation == "139 vs 142" and js.severity == "warning"
-        assert [f.type for f in record.findings] == ["low_judge_score"]
-        assert record.overall_status == "clean"
 
 
 # ── unit: coerce_judge_score ─────────────────────────────────────────────────
